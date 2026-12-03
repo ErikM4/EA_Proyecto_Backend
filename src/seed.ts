@@ -66,14 +66,16 @@ const seed = async () => {
     // Buscamos las cuentas que usaremos como creadoras y participantes.
     const adminUser = createdUsers.find((u) => u.role === 'ADMIN');
     const storeUser = createdUsers.find((u) => u.role === 'STORE_HOST');
-    const standardUser = createdUsers.find((u) => u.role === 'USER');
+    const standardUsers = createdUsers.filter((u) => u.role === 'USER');
+    const standardUser = standardUsers[0];
+    const secondUser = standardUsers[1];
 
     if (!adminUser || !storeUser || !standardUser) {
         Logging.error('Faltan usuarios con roles requeridos (ADMIN, STORE_HOST, USER) en SEED_USERS para generar actividades y reportes.');
         return;
     }
 
-    const activitiesData = getSeedActivities(adminUser._id.toString(), storeUser._id.toString(), standardUser._id.toString());
+    const activitiesData = getSeedActivities(adminUser._id.toString(), storeUser._id.toString(), standardUser._id.toString(), secondUser?._id.toString());
 
     const categoriesData = getSeedCategories();
     const createdCategories = await Category.insertMany(categoriesData);
@@ -84,13 +86,10 @@ const seed = async () => {
 
     // Relacionamos los reportes de ejemplo con datos que ya existen.
     if (createdActivities.length > 0) {
-        // Enlaza el reporte al usuario estándar como denunciante y a la primera actividad como objetivo
-        const reportsData = getSeedReports(standardUser._id.toString(), createdActivities[0]._id.toString());
+        const reportsData = getSeedReports(standardUser._id.toString(), createdActivities[0]._id.toString(), secondUser?._id.toString());
 
         const createdReports = await Report.insertMany(reportsData);
         Logging.info(`Reportes creados: ${createdReports.length}`);
-    } else {
-        Logging.warning('No se han creado reportes al no existir actividades disponibles para vincular.');
     }
 };
 
