@@ -379,13 +379,13 @@ router.get('/joined', VerifyToken, RequireRole('USER'), controller.readJoinedAct
  *       200:
  *         description: Inscripción realizada
  *       403:
- *         description: Se requiere un usuario activo con rol USER
+ *         description: Se requiere un usuario activo con rol USER o ADMIN
  *       404:
  *         description: Actividad no encontrada o archivada
  *       409:
  *         description: Ya está inscrito o la actividad no está disponible
  */
-router.post('/:activityId/participants', VerifyToken, RequireRole('USER'), ValidateId('activityId'), controller.joinActivity);
+router.post('/:activityId/participants', VerifyToken, RequireAnyRole('USER', 'ADMIN'), ValidateId('activityId'), controller.joinActivity);
 
 /**
  * @openapi
@@ -404,13 +404,13 @@ router.post('/:activityId/participants', VerifyToken, RequireRole('USER'), Valid
  *       200:
  *         description: Inscripción cancelada
  *       403:
- *         description: Se requiere un usuario activo con rol USER
+ *         description: Se requiere un usuario activo con rol USER o ADMIN
  *       404:
  *         description: Actividad no encontrada o archivada
  *       409:
  *         description: El usuario no estaba inscrito o la actividad ya finalizó/se canceló
  */
-router.delete('/:activityId/participants', VerifyToken, RequireRole('USER'), ValidateId('activityId'), controller.leaveActivity);
+router.delete('/:activityId/participants', VerifyToken, RequireAnyRole('USER', 'ADMIN'), ValidateId('activityId'), controller.leaveActivity);
 
 /**
  * @openapi

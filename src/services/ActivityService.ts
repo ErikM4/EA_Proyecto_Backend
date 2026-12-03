@@ -153,10 +153,10 @@ export const getJoinedActivities = (userId: string) => {
 };
 
 export const joinActivity = async (activityId: string, userId: string): Promise<JoinActivityResult> => {
-    // Solo una cuenta USER activa y sin bloqueo puede apuntarse.
+    // Solo una cuenta USER o ADMIN activa y sin bloqueo puede apuntarse.
     const user = await User.findOne({
         _id: userId,
-        role: 'USER',
+        role: { $in: ['USER', 'ADMIN'] },
         deleted: false,
         isBanned: false
     }).select('name avatarUrl');
