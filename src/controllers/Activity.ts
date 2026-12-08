@@ -7,7 +7,7 @@ const createActivity = async (req: Request, res: Response, next: NextFunction) =
         // El creador se toma de la sesión y no del contenido enviado por el navegador.
         req.body.creatorId = req.user!.id;
 
-        const activity = await ActivityService.createActivity(req.body);
+        const activity = await ActivityService.createActivity(req.body, req.user?.role);
         res.status(201).json({ activity });
     } catch (error) {
         next(error);
@@ -141,7 +141,7 @@ const updateActivity = async (req: Request<{ activityId: string }>, res: Respons
     const activityId = req.params.activityId;
 
     try {
-        const activity = await ActivityService.updateActivity(activityId, req.body);
+        const activity = await ActivityService.updateActivity(activityId, req.body, req.user ? { id: req.user.id, role: req.user.role } : undefined);
         if (activity) {
             res.status(200).json({ activity });
         } else {

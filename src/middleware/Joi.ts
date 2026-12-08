@@ -165,7 +165,7 @@ export const Schemas = {
                 coordinates: coordinatesSchema.optional().example([-3.123456, 40.123456]),
                 addressName: Joi.string().trim().min(2).max(200).required().example('Pistas UPC Castelldefels'),
                 isStoreLocation: Joi.boolean().default(false)
-            }).required(),
+            }).optional(),
 
             route: Joi.object({
                 distanceKm: Joi.number().min(0).optional(),

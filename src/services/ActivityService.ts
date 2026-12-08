@@ -21,6 +21,17 @@ export interface ActivityQueryParams {
     radiusKm?: number;
 }
 
+const MAX_OPEN_ACTIVITIES_PER_USER = 2;
+const MIN_ADVANCE_MINUTES = 60;
+
+const BLOCKED_TERMS = ['apuesta', 'apuestas', 'casino', 'sexo', 'porn', 'onlyfans', 'cripto', 'forex', 'whatsapp.com', 't.me/', 'http://', 'https://'];
+
+function createHttpError(message: string, status: number) {
+    const error = new Error(message) as Error & { status?: number };
+    error.status = status;
+    return error;
+}
+
 const resolveLocationCoordinates = async (location: IActivityLocation): Promise<IActivityLocation> => {
     const hasCoordinates = Array.isArray(location.coordinates) && location.coordinates.length === 2;
 
@@ -33,11 +44,7 @@ const resolveLocationCoordinates = async (location: IActivityLocation): Promise<
 
     const resolved = await GeocodingService.geocodeAddress(location.addressName);
     if (!resolved) {
-        const error = new Error(
-            `No se pudieron resolver las coordenadas para la dirección "${location.addressName}". Indica una dirección más precisa o envía coordinates [longitud, latitud].`
-        ) as Error & { status?: number };
-        error.status = 422;
-        throw error;
+        throw createHttpError(`No se pudieron resolver las coordenadas para la dirección "${location.addressName}". Indica una dirección más precisa o envía coordinates [longitud, latitud].`, 422);
     }
 
     return {
@@ -52,20 +59,94 @@ export type JoinActivityResult = { status: 'joined'; activity: IActivity } | { s
 const assertValidCategory = async (category: string, subcategory: string) => {
     const isValid = await CategoryService.isValidCategoryPair(category, subcategory);
     if (!isValid) {
-        const error = new Error('La categoría o subcategoría seleccionada no existe o está archivada') as Error & { status?: number };
-        error.status = 422;
-        throw error;
+        throw createHttpError('La categoría o subcategoría seleccionada no existe o está archivada', 422);
+    }
+};
+
+const assertCleanContent = (title?: string, description?: string) => {
+    const combined = `${title ?? ''} ${description ?? ''}`.toLowerCase();
+    const matched = BLOCKED_TERMS.find((term) => combined.includes(term));
+    if (matched) {
+        throw createHttpError('El título o la descripción contienen enlaces o términos no permitidos en la plataforma. Usa solo texto descriptivo sobre la actividad.', 422);
+    }
+};
+
+const assertValidSchedule = (startTime?: Date | string, endTime?: Date | string, isNew = true) => {
+    if (!startTime) return;
+    const start = new Date(startTime);
+    if (Number.isNaN(start.getTime())) {
+        throw createHttpError('La fecha de inicio no tiene un formato válido.', 422);
+    }
+
+    if (isNew) {
+        const minAllowedStart = Date.now() + MIN_ADVANCE_MINUTES * 60 * 1000;
+        if (start.getTime() < minAllowedStart) {
+            throw createHttpError('La actividad debe programarse con al menos 1 hora de antelación respecto a la hora actual.', 422);
+        }
+    }
+
+    if (endTime) {
+        const end = new Date(endTime);
+        if (end.getTime() <= start.getTime()) {
+            throw createHttpError('La hora de finalización debe ser posterior a la hora de inicio.', 422);
+        }
+    }
+};
+
+const assertRolePermissions = async (data: Partial<IActivity>, actorRole?: string, actorId?: string, isNew = true) => {
+    if (actorRole !== 'USER') return;
+
+    if (data.modality && data.modality !== 'CASUAL') {
+        throw createHttpError('Los usuarios estándar solo pueden crear actividades de modalidad CASUAL. Los eventos organizados son exclusivos de tiendas.', 403);
+    }
+
+    if (data.location?.isStoreLocation === true) {
+        throw createHttpError('Solo las cuentas de tienda (STORE_HOST) pueden marcar una actividad como ubicación oficial de tienda.', 403);
+    }
+
+    if ((data.pricing?.price ?? 0) > 0 || Boolean(data.pricing?.prizeInfo?.trim())) {
+        throw createHttpError('Las actividades creadas por usuarios deben ser gratuitas (0 €) y sin premios asociados.', 403);
+    }
+
+    if (isNew && actorId) {
+        const activeCount = await Activity.countDocuments({
+            creatorId: actorId,
+            deleted: false,
+            deletedAt: null,
+            status: 'OPEN'
+        });
+
+        if (activeCount >= MAX_OPEN_ACTIVITIES_PER_USER) {
+            throw createHttpError(`Ya tienes ${MAX_OPEN_ACTIVITIES_PER_USER} actividades abiertas simultáneamente. Completa o cancela una antes de publicar otra.`, 429);
+        }
     }
 };
 
 // Guardamos la actividad con el identificador de quien la ha publicado.
 // Crear una actividad nueva
-export const createActivity = async (data: IActivity) => {
+export const createActivity = async (data: IActivity, actorRole?: string) => {
+    const creatorId = data.creatorId ? String(data.creatorId) : undefined;
+    let effectiveRole = actorRole;
+
+    if (!effectiveRole && creatorId) {
+        const creator = await User.findById(creatorId).select('role');
+        effectiveRole = creator?.role;
+    }
+
+    assertCleanContent(data.title, data.description);
+    assertValidSchedule(data.schedule?.startTime, data.schedule?.endTime, true);
+    await assertRolePermissions(data, effectiveRole, creatorId, true);
     await assertValidCategory(data.category, data.subcategory);
+
     const resolvedLocation = await resolveLocationCoordinates(data.location);
     const activity = new Activity({
         ...data,
-        location: resolvedLocation
+        modality: effectiveRole === 'USER' ? 'CASUAL' : data.modality,
+        pricing: effectiveRole === 'USER' ? { price: 0 } : data.pricing,
+        location: {
+            ...resolvedLocation,
+            isStoreLocation: effectiveRole === 'USER' ? false : Boolean(resolvedLocation.isStoreLocation)
+        }
     });
     return activity.save();
 };
@@ -278,9 +359,19 @@ const leaveActivity = async (activityId: string, userId: string): Promise<LeaveA
 };
 
 // Actualiza los campos de una actividad que sigue activa.
-export const updateActivity = async (activityId: string, data: Partial<IActivity>) => {
+export const updateActivity = async (activityId: string, data: Partial<IActivity>, actor?: { id: string; role: string }) => {
     const activity = await Activity.findOne({ _id: activityId, deleted: false });
     if (!activity) return null;
+
+    if (actor && actor.role !== 'ADMIN' && String(activity.creatorId) !== actor.id) {
+        throw createHttpError('Solo el creador de la actividad o un administrador puede modificarla.', 403);
+    }
+
+    assertCleanContent(data.title, data.description);
+    if (data.schedule) {
+        assertValidSchedule(data.schedule.startTime ?? activity.schedule.startTime, data.schedule.endTime ?? activity.schedule.endTime, false);
+    }
+    await assertRolePermissions(data, actor?.role, actor?.id, false);
 
     // Validamos la categoría y subcategoría si se han modificado.
     if (data.category || data.subcategory) {
@@ -294,7 +385,7 @@ export const updateActivity = async (activityId: string, data: Partial<IActivity
         const mergedLocation: IActivityLocation = {
             type: 'Point',
             addressName: data.location.addressName ?? activity.location.addressName,
-            isStoreLocation: data.location.isStoreLocation ?? activity.location.isStoreLocation,
+            isStoreLocation: actor?.role === 'USER' ? false : (data.location.isStoreLocation ?? activity.location.isStoreLocation),
             coordinates: data.location.coordinates ?? (addressChanged ? undefined : activity.location.coordinates)
         };
 
