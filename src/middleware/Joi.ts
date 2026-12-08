@@ -63,7 +63,11 @@ export const Schemas = {
         login: Joi.object({
             email: Joi.string().email().required(),
             password: Joi.string().required()
-        })
+        }),
+        google: Joi.object({
+            credential: Joi.string().trim().min(10).optional(),
+            accessToken: Joi.string().trim().min(10).optional()
+        }).or('credential', 'accessToken')
     },
 
     user: {

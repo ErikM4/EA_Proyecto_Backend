@@ -54,6 +54,29 @@ const login = async (req: Request, res: Response, next: NextFunction) => {
     }
 };
 
+// Login alternativo mediante token de Google (id_token en Web o id_token/access_token en Expo)
+const googleLogin = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const result = await AuthService.loginWithGoogle({
+            credential: req.body.credential,
+            accessToken: req.body.accessToken
+        });
+
+        res.cookie('refreshToken', result.refreshToken, {
+            ...refreshCookieOptions,
+            maxAge: 7 * 24 * 60 * 60 * 1000
+        });
+
+        return res.status(200).json({ token: result.token, user: result.user });
+    } catch (error) {
+        const err = error as Error & { status?: number };
+        if (err.status === 503) {
+            return res.status(503).json({ message: err.message });
+        }
+        return next(error);
+    }
+};
+
 // Login para el backoffice (sólo admins)
 const backofficeLogin = async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -125,4 +148,4 @@ const logout = async (req: Request, res: Response, next: NextFunction) => {
     }
 };
 
-export default { register, login, backofficeLogin, refresh, logout };
+export default { register, login, googleLogin, backofficeLogin, refresh, logout };
