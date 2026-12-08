@@ -60,6 +60,7 @@ export interface IActivity {
 
     deleted: boolean;
     deletedAt?: Date;
+    autoHiddenByReports?: boolean;
 }
 
 export interface IActivityModel extends IActivity, Document {}
@@ -118,7 +119,8 @@ const ActivitySchema: Schema = new Schema(
         ],
 
         deleted: { type: Boolean, default: false },
-        deletedAt: { type: Date }
+        deletedAt: { type: Date },
+        autoHiddenByReports: { type: Boolean, default: false }
     },
     {
         timestamps: true,
