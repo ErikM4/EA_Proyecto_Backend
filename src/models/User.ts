@@ -9,13 +9,18 @@ import { hashPassword } from '../utils/password';
 export const USER_ROLES = ['USER', 'ADMIN', 'STORE_HOST'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
+export const AUTH_PROVIDERS = ['local', 'google'] as const;
+export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
+
 // Definimos los datos que puede tener un usuario.
 // Un usuario es quien inicia sesión en la aplicación.
 export interface IUser {
     name: string;
     email: string;
-    password: string;
+    password?: string;
     role: UserRole;
+    authProvider?: AuthProvider;
+    googleId?: string | null;
     avatarUrl?: string;
     bio?: string;
     isBanned: boolean;
@@ -63,8 +68,19 @@ const UserSchema: Schema = new Schema(
         email: { type: String, required: true, lowercase: true, trim: true },
 
         // La contraseña se guarda cifrada (ver el hook de abajo) y no sale en las consultas:
-        // para leerla hay que pedirla a proposito con .select('+password')
-        password: { type: String, required: true, select: false },
+        // para leerla hay que pedirla a proposito con .select('+password').
+        // Es opcional cuando el usuario se registra directamente con Google.
+        password: {
+            type: String,
+            required: function (this: IUserModel) {
+                return this.authProvider !== 'google';
+            },
+            select: false
+        },
+
+        // Proveedor de autenticación inicial e identificador de Google (si se vinculó)
+        authProvider: { type: String, enum: AUTH_PROVIDERS, default: 'local' },
+        googleId: { type: String, default: null },
 
         // Si no se indica, un usuario nuevo es user. Los admin se crean con el seed
         role: { type: String, enum: USER_ROLES, default: 'USER' },
@@ -100,12 +116,15 @@ const UserSchema: Schema = new Schema(
 
 // Este índice permite repetir un correo cuando la cuenta anterior está archivada.
 UserSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { deleted: false } });
+UserSchema.index(
+    { googleId: 1 },
+    { unique: true, partialFilterExpression: { deleted: false, googleId: { $type: 'string' } } }
+);
 
 // Este hook se ejecuta antes de guardar un usuario en la base de datos
 UserSchema.pre('save', async function () {
-    // Si la contraseña no ha cambiado no la volvemos a cifrar
-    // (cifrariamos una contraseña que ya esta cifrada)
-    if (!this.isModified('password')) {
+    // Si la contraseña no ha cambiado o no existe (cuenta creada con Google), no la ciframos
+    if (!this.isModified('password') || !this.password) {
         return;
     }
 

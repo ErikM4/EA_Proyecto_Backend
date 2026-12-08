@@ -11,6 +11,7 @@ import { config } from './config';
 // peticiones, así que no se pueden quedar desfasados.
 const { swagger: registerInput } = j2s(Schemas.auth.register);
 const { swagger: loginInput } = j2s(Schemas.auth.login);
+const { swagger: googleLoginInput } = j2s(Schemas.auth.google);
 const { swagger: userInput } = j2s(Schemas.user.create);
 const { swagger: userUpdateInput } = j2s(Schemas.user.update);
 
@@ -83,6 +84,7 @@ const swaggerDocument = swaggerJsdoc({
             schemas: {
                 RegisterInput: registerInput,
                 LoginInput: loginInput,
+                GoogleLoginInput: googleLoginInput,
                 UserInput: userInput,
                 UserUpdateInput: userUpdateInput,
                 User: userSchema

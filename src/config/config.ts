@@ -33,6 +33,10 @@ const JWT_REFRESH_SECRET = required('JWT_REFRESH_SECRET');
 // El tipo de expiresIn de jsonwebtoken solo acepta ese formato, por eso el "as".
 const JWT_EXPIRES_IN = (process.env.JWT_EXPIRES_IN || '15m') as SignOptions['expiresIn'];
 const JWT_REFRESH_EXPIRES_IN = (process.env.JWT_REFRESH_EXPIRES_IN || '7d') as SignOptions['expiresIn'];
+const GOOGLE_CLIENT_IDS = (process.env.GOOGLE_CLIENT_ID || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
 
 export const config = {
     mongo: {
@@ -49,5 +53,9 @@ export const config = {
         refreshSecret: JWT_REFRESH_SECRET,
         expiresIn: JWT_EXPIRES_IN,
         refreshExpiresIn: JWT_REFRESH_EXPIRES_IN
+    },
+    google: {
+        clientId: GOOGLE_CLIENT_IDS[0] || '',
+        clientIds: GOOGLE_CLIENT_IDS
     }
 };
