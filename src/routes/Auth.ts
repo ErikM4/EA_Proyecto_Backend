@@ -7,6 +7,7 @@ const router = express.Router();
 
 router.post('/register', ValidateJoi(Schemas.auth.register), controller.register);
 router.post('/login', ValidateJoi(Schemas.auth.login), controller.login);
+router.post('/google', ValidateJoi(Schemas.auth.google), controller.googleLogin);
 router.post('/backoffice/login', ValidateJoi(Schemas.auth.login), controller.backofficeLogin);
 router.post('/refresh', controller.refresh);
 router.post('/logout', controller.logout);
@@ -47,6 +48,23 @@ router.post('/logout', controller.logout);
  *     responses:
  *       200: { $ref: '#/components/responses/LoginOk' }
  *       401: { $ref: '#/components/responses/BadCredentials' }
+ *       422: { $ref: '#/components/responses/Unprocessable' }
+ *
+ * /auth/google:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Inicia sesión o registra al usuario con Google
+ *     description: Verifica el id_token (credential) de Google Identity Services, crea o vincula la cuenta y devuelve access token + cookie refreshToken.
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema: { $ref: '#/components/schemas/GoogleLoginInput' }
+ *     responses:
+ *       200: { $ref: '#/components/responses/LoginOk' }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
  *       422: { $ref: '#/components/responses/Unprocessable' }
  *
  * /auth/backoffice/login:
