@@ -271,7 +271,7 @@ const router = express.Router();
  *       422:
  *         description: Error de validación de Joi o geocodificación
  */
-router.post('/', VerifyToken, RequireAnyRole('ADMIN', 'STORE_HOST'), ValidateJoi(Schemas.activity.create), controller.createActivity);
+router.post('/', VerifyToken, RequireAnyRole('ADMIN', 'STORE_HOST', 'USER'), ValidateJoi(Schemas.activity.create), controller.createActivity);
 
 /**
  * @openapi
@@ -468,7 +468,7 @@ router.get('/:activityId', VerifyToken, ValidateId('activityId'), controller.rea
  *       422:
  *         description: Parámetros del body no permitidos o inválidos
  */
-router.put('/:activityId', VerifyToken, RequireAdmin, ValidateId('activityId'), ValidateJoi(Schemas.activity.update), controller.updateActivity);
+router.put('/:activityId', VerifyToken, RequireAnyRole('ADMIN', 'STORE_HOST', 'USER'), ValidateId('activityId'), ValidateJoi(Schemas.activity.update), controller.updateActivity);
 
 /**
  * @openapi
