@@ -1,4 +1,8 @@
+import mongoose from 'mongoose';
 import Report, { IReport, ReportReason, ReportStatus, ReportTargetType } from '../models/Report';
+import Activity from '../models/Activity';
+
+const AUTO_HIDE_ACTIVITY_REPORT_THRESHOLD = 3;
 
 export interface ReportQueryParams {
     page?: number;
@@ -13,11 +17,51 @@ export interface ReportQueryParams {
     userRole?: string;
 }
 
+const createHttpError = (status: number, message: string) => {
+    const err = new Error(message) as Error & { status?: number };
+    err.status = status;
+    return err;
+};
+
 // El controlador asigna el autor antes de guardar el reporte.
 // Crear un nuevo reporte (Enviado por un usuario)
-export const createReport = (data: IReport) => {
+export const createReport = async (data: IReport) => {
+    // 1. Evitar múltiples reportes del mismo usuario sobre el mismo objetivo
+    const existingReport = await Report.findOne({
+        reporterId: data.reporterId,
+        targetType: data.targetType,
+        targetId: data.targetId,
+        deleted: false
+    });
+
+    if (existingReport) {
+        throw createHttpError(409, 'Ya has enviado una denuncia sobre este elemento.');
+    }
+
     const report = new Report(data);
-    return report.save();
+    const savedReport = await report.save();
+
+    // 2. Auto-moderación preventiva: ocultar actividad si alcanza 3 denunciantes únicos
+    if (savedReport.targetType === 'ACTIVITY' && mongoose.Types.ObjectId.isValid(String(savedReport.targetId))) {
+        const distinctReporters = await Report.distinct('reporterId', {
+            targetType: 'ACTIVITY',
+            targetId: savedReport.targetId,
+            deleted: false,
+            status: { $ne: 'DISMISSED' }
+        });
+
+        if (distinctReporters.length >= AUTO_HIDE_ACTIVITY_REPORT_THRESHOLD) {
+            await Activity.findByIdAndUpdate(savedReport.targetId, {
+                $set: {
+                    deleted: true,
+                    deletedAt: new Date(),
+                    autoHiddenByReports: true
+                }
+            });
+        }
+    }
+
+    return savedReport;
 };
 
 // Busca un reporte y oculta los archivados a quien no sea administrador.
@@ -43,7 +87,6 @@ export const getAllReportsPaginated = async (params: ReportQueryParams) => {
 
     const filter: Record<string, unknown> = {};
 
-    // Los reportes archivados solo aparecen cuando el administrador los solicita.
     // Los reportes archivados solo aparecen cuando un administrador los solicita.
     if (params.userRole !== 'ADMIN') {
         filter.deleted = false;
@@ -52,10 +95,7 @@ export const getAllReportsPaginated = async (params: ReportQueryParams) => {
     }
 
     if (params.search) {
-        filter.$or = [
-            { description: { $regex: params.search, $options: 'i' } },
-            { adminNotes: { $regex: params.search, $options: 'i' } }
-        ];
+        filter.$or = [{ description: { $regex: params.search, $options: 'i' } }, { adminNotes: { $regex: params.search, $options: 'i' } }];
     }
 
     if (params.status) filter.status = params.status;
