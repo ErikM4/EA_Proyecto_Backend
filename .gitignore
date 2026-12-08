@@ -19,6 +19,7 @@ Thumbs.db
 
 *.md
 !README.md
+!AI_PROJECT_CONTEXT.md
 *.canvas
 *.py
 .obsidian

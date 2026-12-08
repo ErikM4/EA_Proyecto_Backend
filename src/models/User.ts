@@ -23,6 +23,8 @@ export interface IUser {
     googleId?: string | null;
     avatarUrl?: string;
     bio?: string;
+    friends?: mongoose.Types.ObjectId[];
+    friendRequests?: mongoose.Types.ObjectId[];
     isBanned: boolean;
     refreshTokenHash?: string | null;
 
@@ -86,6 +88,8 @@ const UserSchema: Schema = new Schema(
         role: { type: String, enum: USER_ROLES, default: 'USER' },
         avatarUrl: { type: String, default: null },
         bio: { type: String, default: null },
+        friends: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
+        friendRequests: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
         isBanned: { type: Boolean, default: false },
 
         // Estos campos permiten archivar la cuenta sin borrarla de la base de datos.

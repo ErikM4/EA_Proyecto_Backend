@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import UserService from '../services/UserService';
+import { getInboxMessages } from '../services/ChatService';
 import { UserRole } from '../models/User';
 
 // Devuelve el usuario con sesión a partir del token en req.user
@@ -79,8 +80,109 @@ const readChatUsers = async (req: Request, res: Response, next: NextFunction) =>
 
     try {
         // Devolvemos solo los datos básicos necesarios para iniciar una conversación.
-        const users = await UserService.getChatUsers(req.user.id);
+        const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+        const users = await UserService.getChatUsers(req.user.id, search);
         return res.status(200).json({ users });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const readFriends = async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Falta el token' });
+    }
+
+    try {
+        const friends = await UserService.getFriends(req.user.id);
+        return res.status(200).json({ friends });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const addFriend = async (req: Request<{ friendId: string }>, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Falta el token' });
+    }
+
+    try {
+        const result = await UserService.addFriend(req.user.id, req.params.friendId);
+        if (result.status === 'self') {
+            return res.status(400).json({ message: 'No puedes agregarte a ti mismo como amigo' });
+        }
+        if (result.status === 'not_found') {
+            return res.status(404).json({ message: 'Usuario no encontrado' });
+        }
+        return res.status(200).json({ status: result.status, friend: result.friend });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const readFriendRequests = async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Falta el token' });
+    }
+
+    try {
+        const requests = await UserService.getFriendRequests(req.user.id);
+        return res.status(200).json({ requests });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const acceptFriendRequest = async (req: Request<{ friendId: string }>, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Falta el token' });
+    }
+
+    try {
+        const result = await UserService.acceptFriendRequest(req.user.id, req.params.friendId);
+        if (result.status === 'not_found') {
+            return res.status(404).json({ message: 'Solicitud de amistad no encontrada' });
+        }
+        return res.status(200).json({ friend: result.friend });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const rejectFriendRequest = async (req: Request<{ friendId: string }>, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Falta el token' });
+    }
+
+    try {
+        await UserService.rejectFriendRequest(req.user.id, req.params.friendId);
+        return res.status(204).send();
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const removeFriend = async (req: Request<{ friendId: string }>, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Falta el token' });
+    }
+
+    try {
+        await UserService.removeFriend(req.user.id, req.params.friendId);
+        return res.status(204).send();
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const readInbox = async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Falta el token' });
+    }
+
+    try {
+        const messages = await getInboxMessages(req.user.id);
+        return res.status(200).json({ messages });
     } catch (error) {
         return next(error);
     }
@@ -188,6 +290,13 @@ export default {
     readUser,
     readAllPaginated,
     readChatUsers,
+    readFriends,
+    readFriendRequests,
+    addFriend,
+    acceptFriendRequest,
+    rejectFriendRequest,
+    removeFriend,
+    readInbox,
     updateUser,
     restoreUser,
     softDeleteUser,

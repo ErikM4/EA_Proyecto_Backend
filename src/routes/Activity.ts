@@ -414,6 +414,25 @@ router.delete('/:activityId/participants', VerifyToken, RequireAnyRole('USER', '
 
 /**
  * @openapi
+ * /activities/{activityId}/invite:
+ *   post:
+ *     tags: [Activities]
+ *     summary: Invita a un amigo a inscribirse en una actividad con plazas disponibles
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: activityId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Invitación enviada
+ */
+router.post('/:activityId/invite', VerifyToken, ValidateId('activityId'), controller.inviteFriend);
+
+/**
+ * @openapi
  * /activities/{activityId}:
  *   get:
  *     tags: [Activities]
