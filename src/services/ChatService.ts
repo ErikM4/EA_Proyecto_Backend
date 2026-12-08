@@ -7,7 +7,7 @@ import { config } from '../config/config';
 import Logging from '../library/Logging';
 import { corsOptions } from '../middleware/Cors';
 import Activity from '../models/Activity';
-import ChatMessage from '../models/ChatMessage';
+import ChatMessage, { type ChatMessageType, type IChatMessageActivity } from '../models/ChatMessage';
 import User, { type AccessTokenPayload } from '../models/User';
 
 interface ChatMessagePayload {
@@ -61,18 +61,107 @@ const canAccessRoom = async (room: string, userId: string, userRole: string): Pr
     );
 };
 
-const toClientMessage = (message: { _id: mongoose.Types.ObjectId; room: string; userId: mongoose.Types.ObjectId; userName: string; text: string; createdAt: Date }) => ({
+const toClientMessage = (message: {
+    _id: mongoose.Types.ObjectId;
+    room: string;
+    userId: mongoose.Types.ObjectId;
+    userName: string;
+    type?: ChatMessageType;
+    text: string;
+    activity?: IChatMessageActivity;
+    createdAt: Date;
+}) => ({
     _id: String(message._id),
     room: message.room,
     user: { _id: String(message.userId), name: message.userName },
+    type: message.type ?? 'text',
     text: message.text,
+    ...(message.activity
+        ? {
+              activity: {
+                  _id: String(message.activity._id),
+                  title: message.activity.title,
+                  category: message.activity.category,
+                  startTime: message.activity.startTime ? new Date(message.activity.startTime).toISOString() : undefined,
+                  addressName: message.activity.addressName
+              }
+          }
+        : {}),
     timestamp: message.createdAt.toISOString()
 });
+
+let ioInstance: Server | null = null;
+
+export const emitToUser = (userId: string, event: string, payload: unknown): void => {
+    if (ioInstance) {
+        ioInstance.to(`user:${userId}`).emit(event, payload);
+    }
+};
+
+export const buildDirectRoom = (userIdA: string, userIdB: string): string => {
+    const [firstId, secondId] = [userIdA.toLowerCase(), userIdB.toLowerCase()].sort();
+    return `direct:${firstId}:${secondId}`;
+};
+
+export interface DirectActivityMessageInput {
+    senderId: string;
+    senderName: string;
+    recipientId: string;
+    type: 'activity_invite' | 'friend_joined_activity';
+    text: string;
+    activity: {
+        _id: mongoose.Types.ObjectId | string;
+        title: string;
+        category?: string;
+        startTime?: Date;
+        addressName?: string;
+    };
+}
+
+export const sendDirectActivityMessage = async (input: DirectActivityMessageInput) => {
+    const room = buildDirectRoom(input.senderId, input.recipientId);
+    const savedMessage = await ChatMessage.create({
+        room,
+        userId: input.senderId,
+        userName: input.senderName,
+        type: input.type,
+        text: input.text,
+        activity: {
+            _id: input.activity._id,
+            title: input.activity.title,
+            category: input.activity.category,
+            startTime: input.activity.startTime,
+            addressName: input.activity.addressName
+        }
+    });
+
+    const clientMessage = toClientMessage(savedMessage);
+    if (ioInstance) {
+        ioInstance.to(room).emit('chat:message', clientMessage);
+        ioInstance.to(`user:${input.recipientId}`).emit('inbox:notification', clientMessage);
+    }
+    return clientMessage;
+};
+
+export const getInboxMessages = async (userId: string) => {
+    const lowerId = userId.toLowerCase();
+    const messages = await ChatMessage.find({
+        room: { $regex: `^direct:.*${lowerId}` },
+        userId: { $ne: userId },
+        type: { $in: ['activity_invite', 'friend_joined_activity'] }
+    })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean();
+
+    return messages.map(toClientMessage);
+};
 
 export const attachChat = (httpServer: HttpServer): Server => {
     const io = new Server(httpServer, {
         cors: corsOptions
     });
+    ioInstance = io;
 
     const onlineSockets = new Map<string, Set<string>>();
 
@@ -106,6 +195,7 @@ export const attachChat = (httpServer: HttpServer): Server => {
 
     io.on('connection', (rawSocket) => {
         const socket = rawSocket as AuthenticatedSocket;
+        void socket.join(`user:${socket.userId}`);
         const userSockets = onlineSockets.get(socket.userId) ?? new Set<string>();
         userSockets.add(socket.id);
         onlineSockets.set(socket.userId, userSockets);

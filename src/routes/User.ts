@@ -124,6 +124,89 @@ router.get('/chat-users', VerifyToken, controller.readChatUsers);
 
 /**
  * @openapi
+ * /users/friends:
+ *   get:
+ *     tags: [Users]
+ *     summary: Lista los amigos del usuario autenticado
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Lista de amigos
+ */
+router.get('/friends', VerifyToken, controller.readFriends);
+
+/**
+ * @openapi
+ * /users/friends/requests:
+ *   get:
+ *     tags: [Users]
+ *     summary: Lista las solicitudes de amistad pendientes recibidas
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Solicitudes de amistad pendientes
+ */
+router.get('/friends/requests', VerifyToken, controller.readFriendRequests);
+
+router.post('/friends/requests/:friendId/accept', VerifyToken, ValidateId('friendId'), controller.acceptFriendRequest);
+router.post('/friends/requests/:friendId/reject', VerifyToken, ValidateId('friendId'), controller.rejectFriendRequest);
+
+/**
+ * @openapi
+ * /users/friends/{friendId}:
+ *   post:
+ *     tags: [Users]
+ *     summary: Agrega a un usuario a la lista de amigos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: friendId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Amigo agregado
+ */
+router.post('/friends/:friendId', VerifyToken, ValidateId('friendId'), controller.addFriend);
+
+/**
+ * @openapi
+ * /users/friends/{friendId}:
+ *   delete:
+ *     tags: [Users]
+ *     summary: Elimina a un usuario de la lista de amigos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: friendId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       204:
+ *         description: Amigo eliminado
+ */
+router.delete('/friends/:friendId', VerifyToken, ValidateId('friendId'), controller.removeFriend);
+
+/**
+ * @openapi
+ * /users/inbox:
+ *   get:
+ *     tags: [Users]
+ *     summary: Devuelve los avisos e invitaciones a actividades en la bandeja de entrada
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Lista de avisos e invitaciones
+ */
+router.get('/inbox', VerifyToken, controller.readInbox);
+
+/**
+ * @openapi
  * /users:
  *   post:
  *     tags: [Users]

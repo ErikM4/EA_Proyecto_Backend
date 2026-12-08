@@ -1,4 +1,5 @@
 import User, { IUser, UserRole } from '../models/User';
+import { emitToUser } from './ChatService';
 
 export interface IUserSummary {
     _id: string;
@@ -22,10 +23,15 @@ export interface IUserProfile {
     deletedAt?: Date | null;
 }
 
+export type FriendRequestStatus = 'none' | 'sent' | 'received' | 'friends';
+
 export interface IChatUser {
     _id: string;
     name: string;
     avatarUrl?: string;
+    bio?: string;
+    isFriend?: boolean;
+    requestStatus?: FriendRequestStatus;
 }
 
 export interface UserQueryParams {
@@ -126,22 +132,241 @@ export const getAllUsersPaginated = async (params: UserQueryParams) => {
     };
 };
 
-export const getChatUsers = async (currentUserId: string): Promise<IChatUser[]> => {
-    // El chat solo necesita mostrar perfiles activos distintos de la cuenta actual.
-    const users = await User.find({
+export const getChatUsers = async (currentUserId: string, search?: string): Promise<IChatUser[]> => {
+    const currentUser = await User.findById(currentUserId).select('friends friendRequests').lean();
+    const friendIds = new Set((currentUser?.friends ?? []).map((id) => String(id)));
+    const incomingIds = new Set((currentUser?.friendRequests ?? []).map((id) => String(id)));
+
+    const filter: Record<string, unknown> = {
         _id: { $ne: currentUserId },
         deleted: false,
         isBanned: false
-    })
-        .select('_id name avatarUrl')
+    };
+    if (search && search.trim()) {
+        filter.name = { $regex: search.trim(), $options: 'i' };
+    }
+
+    // El chat solo necesita mostrar perfiles activos distintos de la cuenta actual.
+    const users = await User.find(filter)
+        .select('_id name avatarUrl bio friendRequests')
         .sort({ name: 1 })
         .lean();
 
-    return users.map((user) => ({
-        _id: String(user._id),
-        name: user.name,
-        avatarUrl: user.avatarUrl ?? undefined
+    return users.map((user) => {
+        const id = String(user._id);
+        const isFriend = friendIds.has(id);
+        const targetRequests = new Set((user.friendRequests ?? []).map((rid) => String(rid)));
+        let requestStatus: FriendRequestStatus = 'none';
+        if (isFriend) {
+            requestStatus = 'friends';
+        } else if (incomingIds.has(id)) {
+            requestStatus = 'received';
+        } else if (targetRequests.has(currentUserId)) {
+            requestStatus = 'sent';
+        }
+
+        return {
+            _id: id,
+            name: user.name,
+            avatarUrl: user.avatarUrl ?? undefined,
+            bio: user.bio ?? undefined,
+            isFriend,
+            requestStatus
+        };
+    });
+};
+
+export const getFriends = async (userId: string): Promise<IChatUser[]> => {
+    const currentUser = await User.findById(userId)
+        .populate({
+            path: 'friends',
+            match: { deleted: false, isBanned: false },
+            select: '_id name avatarUrl bio',
+            options: { sort: { name: 1 } }
+        })
+        .lean();
+
+    const populated = (currentUser?.friends ?? []) as unknown as Array<{
+        _id: unknown;
+        name: string;
+        avatarUrl?: string | null;
+        bio?: string | null;
+    }>;
+
+    return populated.map((friend) => ({
+        _id: String(friend._id),
+        name: friend.name,
+        avatarUrl: friend.avatarUrl ?? undefined,
+        bio: friend.bio ?? undefined,
+        isFriend: true,
+        requestStatus: 'friends'
     }));
+};
+
+export const getFriendRequests = async (userId: string): Promise<IChatUser[]> => {
+    const currentUser = await User.findById(userId)
+        .populate({
+            path: 'friendRequests',
+            match: { deleted: false, isBanned: false },
+            select: '_id name avatarUrl bio',
+            options: { sort: { name: 1 } }
+        })
+        .lean();
+
+    const populated = (currentUser?.friendRequests ?? []) as unknown as Array<{
+        _id: unknown;
+        name: string;
+        avatarUrl?: string | null;
+        bio?: string | null;
+    }>;
+
+    return populated.map((requester) => ({
+        _id: String(requester._id),
+        name: requester.name,
+        avatarUrl: requester.avatarUrl ?? undefined,
+        bio: requester.bio ?? undefined,
+        isFriend: false,
+        requestStatus: 'received'
+    }));
+};
+
+export const addFriend = async (
+    userId: string,
+    friendId: string
+): Promise<{ status: 'requested' | 'accepted' | 'already_friends' | 'self' | 'not_found'; friend?: IChatUser }> => {
+    if (userId === friendId) {
+        return { status: 'self' };
+    }
+
+    const [currentUser, targetUser] = await Promise.all([
+        User.findOne({ _id: userId, deleted: false, isBanned: false }).select('_id name avatarUrl bio friends friendRequests').lean(),
+        User.findOne({ _id: friendId, deleted: false, isBanned: false }).select('_id name avatarUrl bio friends').lean()
+    ]);
+
+    if (!currentUser || !targetUser) {
+        return { status: 'not_found' };
+    }
+
+    const alreadyFriends = (currentUser.friends ?? []).some((id) => String(id) === friendId);
+    if (alreadyFriends) {
+        return {
+            status: 'already_friends',
+            friend: {
+                _id: String(targetUser._id),
+                name: targetUser.name,
+                avatarUrl: targetUser.avatarUrl ?? undefined,
+                bio: targetUser.bio ?? undefined,
+                isFriend: true,
+                requestStatus: 'friends'
+            }
+        };
+    }
+
+    // Si la otra persona ya nos había enviado solicitud, aceptarla automáticamente para ambos.
+    const hasIncomingRequest = (currentUser.friendRequests ?? []).some((id) => String(id) === friendId);
+    if (hasIncomingRequest) {
+        await Promise.all([
+            User.updateOne({ _id: userId }, { $addToSet: { friends: targetUser._id }, $pull: { friendRequests: targetUser._id } }),
+            User.updateOne({ _id: friendId }, { $addToSet: { friends: currentUser._id }, $pull: { friendRequests: currentUser._id } })
+        ]);
+
+        emitToUser(friendId, 'friend:accepted', {
+            _id: String(currentUser._id),
+            name: currentUser.name,
+            avatarUrl: currentUser.avatarUrl ?? undefined,
+            bio: currentUser.bio ?? undefined,
+            isFriend: true,
+            requestStatus: 'friends'
+        });
+
+        return {
+            status: 'accepted',
+            friend: {
+                _id: String(targetUser._id),
+                name: targetUser.name,
+                avatarUrl: targetUser.avatarUrl ?? undefined,
+                bio: targetUser.bio ?? undefined,
+                isFriend: true,
+                requestStatus: 'friends'
+            }
+        };
+    }
+
+    await User.updateOne({ _id: friendId }, { $addToSet: { friendRequests: currentUser._id } });
+
+    emitToUser(friendId, 'friend:request', {
+        _id: String(currentUser._id),
+        name: currentUser.name,
+        avatarUrl: currentUser.avatarUrl ?? undefined,
+        bio: currentUser.bio ?? undefined,
+        isFriend: false,
+        requestStatus: 'received'
+    });
+
+    return {
+        status: 'requested',
+        friend: {
+            _id: String(targetUser._id),
+            name: targetUser.name,
+            avatarUrl: targetUser.avatarUrl ?? undefined,
+            bio: targetUser.bio ?? undefined,
+            isFriend: false,
+            requestStatus: 'sent'
+        }
+    };
+};
+
+export const acceptFriendRequest = async (
+    userId: string,
+    requesterId: string
+): Promise<{ status: 'accepted' | 'not_found'; friend?: IChatUser }> => {
+    const [currentUser, requester] = await Promise.all([
+        User.findOne({ _id: userId, deleted: false, isBanned: false }).select('_id name avatarUrl bio friendRequests').lean(),
+        User.findOne({ _id: requesterId, deleted: false, isBanned: false }).select('_id name avatarUrl bio').lean()
+    ]);
+
+    if (!currentUser || !requester) {
+        return { status: 'not_found' };
+    }
+
+    const hasRequest = (currentUser.friendRequests ?? []).some((id) => String(id) === requesterId);
+    if (!hasRequest) {
+        return { status: 'not_found' };
+    }
+
+    await Promise.all([
+        User.updateOne({ _id: userId }, { $addToSet: { friends: requester._id }, $pull: { friendRequests: requester._id } }),
+        User.updateOne({ _id: requesterId }, { $addToSet: { friends: currentUser._id }, $pull: { friendRequests: currentUser._id } })
+    ]);
+
+    emitToUser(requesterId, 'friend:accepted', {
+        _id: String(currentUser._id),
+        name: currentUser.name,
+        avatarUrl: currentUser.avatarUrl ?? undefined,
+        bio: currentUser.bio ?? undefined,
+        isFriend: true,
+        requestStatus: 'friends'
+    });
+
+    return {
+        status: 'accepted',
+        friend: {
+            _id: String(requester._id),
+            name: requester.name,
+            avatarUrl: requester.avatarUrl ?? undefined,
+            bio: requester.bio ?? undefined,
+            isFriend: true,
+            requestStatus: 'friends'
+        }
+    };
+};
+
+export const rejectFriendRequest = async (userId: string, requesterId: string): Promise<void> => {
+    await User.updateOne({ _id: userId }, { $pull: { friendRequests: requesterId } });
+};
+
+export const removeFriend = async (userId: string, friendId: string): Promise<void> => {
+    await Promise.all([User.updateOne({ _id: userId }, { $pull: { friends: friendId } }), User.updateOne({ _id: friendId }, { $pull: { friends: userId } })]);
 };
 
 // Actualizar un usuario
@@ -183,6 +408,12 @@ export default {
     getUserById,
     getAllUsersPaginated,
     getChatUsers,
+    getFriends,
+    getFriendRequests,
+    addFriend,
+    acceptFriendRequest,
+    rejectFriendRequest,
+    removeFriend,
     updateUser,
     restoreUser,
     softDeleteUser,

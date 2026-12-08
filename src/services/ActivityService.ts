@@ -1,6 +1,8 @@
 import Activity, { IActivity, IActivityLocation } from '../models/Activity';
 import User from '../models/User';
+import Logging from '../library/Logging';
 import CategoryService from './CategoryService';
+import { sendDirectActivityMessage } from './ChatService';
 import GeocodingService from './GeocodingService';
 
 export interface ActivityQueryParams {
@@ -208,6 +210,41 @@ export const joinActivity = async (activityId: string, userId: string): Promise<
         // Cambiamos el estado cuando ya se ha alcanzado el aforo máximo.
         await Activity.updateOne({ _id: activity._id, status: 'OPEN' }, { status: 'FULL' });
         activity.status = 'FULL';
+    } else {
+        // Si aún quedan plazas libres, avisamos a los usuarios que tengan a esta persona como amiga.
+        try {
+            const participantIds = new Set(activity.participants.map((p) => String(p.userId)));
+            const followers = await User.find({
+                friends: user._id,
+                deleted: false,
+                isBanned: false
+            })
+                .select('_id')
+                .lean();
+
+            await Promise.all(
+                followers
+                    .filter((f) => !participantIds.has(String(f._id)))
+                    .map((f) =>
+                        sendDirectActivityMessage({
+                            senderId: String(user._id),
+                            senderName: user.name,
+                            recipientId: String(f._id),
+                            type: 'friend_joined_activity',
+                            text: `${user.name} se ha unido a ${activity.title}, ¿te apuntas?`,
+                            activity: {
+                                _id: activity._id,
+                                title: activity.title,
+                                category: activity.category,
+                                startTime: activity.schedule?.startTime,
+                                addressName: activity.location?.addressName
+                            }
+                        })
+                    )
+            );
+        } catch (notifyError) {
+            Logging.error(notifyError);
+        }
     }
 
     return { status: 'joined', activity };
@@ -293,6 +330,43 @@ export const bulkHardDeleteActivities = (ids: string[]) => {
     return Activity.deleteMany({ _id: { $in: ids } });
 };
 
+export type InviteFriendResult =
+    | { status: 'invited'; message: Awaited<ReturnType<typeof sendDirectActivityMessage>> }
+    | { status: 'not_found' }
+    | { status: 'friend_not_found' }
+    | { status: 'unavailable' };
+
+export const inviteFriendToActivity = async (activityId: string, senderId: string, friendId: string): Promise<InviteFriendResult> => {
+    const [sender, friend, activity] = await Promise.all([
+        User.findOne({ _id: senderId, deleted: false, isBanned: false }).select('_id name').lean(),
+        User.findOne({ _id: friendId, deleted: false, isBanned: false }).select('_id name').lean(),
+        Activity.findOne({ _id: activityId, deleted: false, deletedAt: null }).lean()
+    ]);
+
+    if (!activity) return { status: 'not_found' };
+    if (!sender || !friend || senderId === friendId) return { status: 'friend_not_found' };
+    if (activity.status !== 'OPEN' || (activity.participants?.length ?? 0) >= activity.capacity.maxParticipants) {
+        return { status: 'unavailable' };
+    }
+
+    const message = await sendDirectActivityMessage({
+        senderId: String(sender._id),
+        senderName: sender.name,
+        recipientId: String(friend._id),
+        type: 'activity_invite',
+        text: `${sender.name} te ha invitado a ${activity.title}`,
+        activity: {
+            _id: activity._id,
+            title: activity.title,
+            category: activity.category,
+            startTime: activity.schedule?.startTime,
+            addressName: activity.location?.addressName
+        }
+    });
+
+    return { status: 'invited', message };
+};
+
 export default {
     createActivity,
     getActivityById,
@@ -300,6 +374,7 @@ export default {
     getJoinedActivities,
     joinActivity,
     leaveActivity,
+    inviteFriendToActivity,
     updateActivity,
     softDeleteActivity,
     restoreActivity,

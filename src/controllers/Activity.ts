@@ -112,6 +112,30 @@ const leaveActivity = async (req: Request<{ activityId: string }>, res: Response
     }
 };
 
+const inviteFriend = async (req: Request<{ activityId: string }, {}, { friendId?: string }>, res: Response, next: NextFunction) => {
+    try {
+        const { friendId } = req.body;
+        if (!friendId || typeof friendId !== 'string' || !/^[0-9a-fA-F]{24}$/.test(friendId)) {
+            return res.status(400).json({ message: 'friendId no es un id válido' });
+        }
+
+        const result = await ActivityService.inviteFriendToActivity(req.params.activityId, req.user!.id, friendId);
+
+        if (result.status === 'invited') {
+            return res.status(200).json({ message: result.message });
+        }
+        if (result.status === 'not_found') {
+            return res.status(404).json({ message: 'Actividad no encontrada o archivada' });
+        }
+        if (result.status === 'friend_not_found') {
+            return res.status(404).json({ message: 'Amigo no encontrado' });
+        }
+        return res.status(409).json({ message: 'La actividad no tiene plazas disponibles' });
+    } catch (error) {
+        next(error);
+    }
+};
+
 // Actualizar una actividad
 const updateActivity = async (req: Request<{ activityId: string }>, res: Response, next: NextFunction) => {
     const activityId = req.params.activityId;
@@ -213,6 +237,7 @@ export default {
     readJoinedActivities,
     joinActivity,
     leaveActivity,
+    inviteFriend,
     updateActivity,
     softDeleteActivity,
     restoreActivity,
