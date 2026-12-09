@@ -65,14 +65,18 @@ export const createReport = async (data: IReport) => {
 };
 
 // Busca un reporte y oculta los archivados a quien no sea administrador.
-export const getReportById = (reportId: string, userRole?: string) => {
+export const getReportById = async (reportId: string, userRole?: string) => {
     const filter: Record<string, unknown> = { _id: reportId };
 
     if (userRole !== 'ADMIN') {
         filter.deleted = false;
     }
 
-    return Report.findOne(filter).populate('reporterId', 'name email avatarUrl').populate('targetId');
+    const report = await Report.findOne(filter).populate('reporterId', 'name email avatarUrl');
+    if (!report) return null;
+
+    const targetModel = report.targetType === 'ACTIVITY' ? 'Activity' : 'User';
+    return report.populate({ path: 'targetId', model: targetModel });
 };
 
 // Devuelve reportes por páginas y aplica los filtros de la tabla.
@@ -108,9 +112,15 @@ export const getAllReportsPaginated = async (params: ReportQueryParams) => {
             .sort({ [sortBy]: sortOrder })
             .skip(skip)
             .limit(limit)
-            .populate('reporterId', 'name email avatarUrl'),
+            .populate('reporterId', 'name email avatarUrl')
+            .populate('targetId', 'title name'),
         Report.countDocuments(filter)
     ]);
+
+    const activityReports = reports.filter((r) => r.targetType === 'ACTIVITY');
+    const userReports = reports.filter((r) => r.targetType === 'USER');
+
+    await Promise.all([Report.populate(activityReports, { path: 'targetId', select: 'title', model: 'Activity' }), Report.populate(userReports, { path: 'targetId', select: 'name', model: 'User' })]);
 
     return {
         data: reports,
