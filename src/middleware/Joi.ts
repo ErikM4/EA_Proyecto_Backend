@@ -8,7 +8,7 @@ import { ICategory } from '../models/Category';
 
 // Función que valida los datos del body.
 // stripUnknown: true elimina automáticamente campos de sistema (_id, createdAt, etc.) sin lanzar error 422.
-export const ValidateJoi = (schema: ObjectSchema) => {
+export const ValidateJoi = (schema: ObjectSchema, errorStatus = 422) => {
     return async (req: Request, res: Response, next: NextFunction) => {
         try {
             const validatedBody = await schema.validateAsync(req.body, {
@@ -18,6 +18,9 @@ export const ValidateJoi = (schema: ObjectSchema) => {
             req.body = validatedBody; // Asigna valores por defecto y tipos saneados (ej: Date)
             next();
         } catch (error) {
+            if (error instanceof Error && 'details' in error) {
+                (error as Error & { status?: number }).status = errorStatus;
+            }
             next(error);
         }
     };
@@ -88,7 +91,55 @@ export const Schemas = {
             avatarUrl: Joi.string().uri().allow('').optional(),
             bio: Joi.string().max(500).allow('').optional(),
             isBanned: Joi.boolean().optional()
-        }).min(1)
+        }).min(1),
+        preferences: Joi.object({
+            favoriteCategories: Joi.array()
+                .items(Joi.string().uppercase().trim().min(1).max(50))
+                .optional()
+                .messages({
+                    'array.base': 'favoriteCategories debe ser una lista de categorías'
+                }),
+            location: Joi.object({
+                type: Joi.string().valid('Point').default('Point').messages({
+                    'any.only': 'location.type debe ser "Point"'
+                }),
+                coordinates: Joi.array()
+                    .ordered(
+                        Joi.number().min(-180).max(180).required().messages({
+                            'number.base': 'La longitud debe ser un número válido',
+                            'number.min': 'La longitud debe estar entre -180 y 180',
+                            'number.max': 'La longitud debe estar entre -180 y 180',
+                            'any.required': 'La longitud es obligatoria'
+                        }),
+                        Joi.number().min(-90).max(90).required().messages({
+                            'number.base': 'La latitud debe ser un número válido',
+                            'number.min': 'La latitud debe estar entre -90 y 90',
+                            'number.max': 'La latitud debe estar entre -90 y 90',
+                            'any.required': 'La latitud es obligatoria'
+                        })
+                    )
+                    .length(2)
+                    .required()
+                    .messages({
+                        'array.base': 'Las coordenadas deben ser un array [longitud, latitud]',
+                        'array.length': 'Las coordenadas deben contener exactamente 2 valores: [longitud, latitud]',
+                        'array.orderedLength': 'Las coordenadas deben contener exactamente 2 valores: [longitud, latitud]',
+                        'array.includesRequiredUnknowns': 'Las coordenadas deben contener exactamente 2 valores: [longitud, latitud]',
+                        'any.required': 'Las coordenadas [longitud, latitud] son obligatorias'
+                    }),
+                addressName: Joi.string().trim().min(2).max(200).required().messages({
+                    'string.empty': 'El nombre de la dirección no puede estar vacío',
+                    'string.min': 'El nombre de la dirección debe tener al menos 2 caracteres',
+                    'any.required': 'El nombre de la dirección es obligatorio'
+                })
+            })
+                .allow(null)
+                .optional(),
+            radiusKm: Joi.number().min(1).optional().messages({
+                'number.base': 'El radio máximo en kilómetros debe ser un número válido',
+                'number.min': 'El radio máximo debe ser mayor o igual a 1 km'
+            })
+        })
     },
 
     // ------------------------------------------------------------------------

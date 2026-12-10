@@ -23,6 +23,44 @@ const readMe = async (req: Request, res: Response, next: NextFunction) => {
     }
 };
 
+// Devuelve las preferencias del usuario autenticado (con valores por defecto si aún no se han configurado)
+const readMyPreferences = async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        res.status(401).json({ message: 'Falta el token' });
+        return;
+    }
+
+    try {
+        const preferences = await UserService.getUserPreferences(req.user.id);
+        if (preferences) {
+            res.status(200).json({ preferences });
+        } else {
+            res.status(404).json({ message: 'Usuario no encontrado' });
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
+// Actualiza las preferencias del usuario autenticado
+const updateMyPreferences = async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        res.status(401).json({ message: 'Falta el token' });
+        return;
+    }
+
+    try {
+        const preferences = await UserService.updateUserPreferences(req.user.id, req.body);
+        if (preferences) {
+            res.status(200).json({ preferences });
+        } else {
+            res.status(404).json({ message: 'Usuario no encontrado' });
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
 // Operaciones de usuarios para el panel de administración.
 
 // Crear usuario nuevo (Alta directa desde Admin o Registro)
@@ -286,6 +324,8 @@ const bulkHardDelete = async (req: Request<{}, {}, { ids: string[] }>, res: Resp
 
 export default {
     readMe,
+    readMyPreferences,
+    updateMyPreferences,
     createUser,
     readUser,
     readAllPaginated,

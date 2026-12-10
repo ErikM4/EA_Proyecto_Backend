@@ -1,4 +1,4 @@
-import User, { IUser, UserRole } from '../models/User';
+import User, { IUser, IUserLocation, IUserPreferences, UserRole } from '../models/User';
 import { emitToUser } from './ChatService';
 
 export interface IUserSummary {
@@ -18,10 +18,52 @@ export interface IUserProfile {
     role: UserRole;
     avatarUrl?: string;
     bio?: string;
+    preferences?: IUserPreferences;
     isBanned: boolean;
     deleted: boolean;
     deletedAt?: Date | null;
 }
+
+const DEFAULT_RADIUS_KM = 10;
+
+const normalizeCategories = (categories?: string[]): string[] => {
+    if (!Array.isArray(categories)) return [];
+    return Array.from(
+        new Set(
+            categories
+                .map((cat) => String(cat).trim().toUpperCase())
+                .filter((cat) => cat.length > 0)
+        )
+    );
+};
+
+const normalizePreferences = (preferences?: IUserPreferences | null): IUserPreferences => {
+    const favoriteCategories = normalizeCategories(preferences?.favoriteCategories);
+    const radiusKm =
+        typeof preferences?.radiusKm === 'number' && Number.isFinite(preferences.radiusKm) && preferences.radiusKm >= 1
+            ? preferences.radiusKm
+            : DEFAULT_RADIUS_KM;
+
+    const loc = preferences?.location;
+    const hasValidLocation =
+        Boolean(loc?.addressName?.trim()) &&
+        Array.isArray(loc?.coordinates) &&
+        loc.coordinates.length === 2 &&
+        Number.isFinite(loc.coordinates[0]) &&
+        Number.isFinite(loc.coordinates[1]);
+
+    if (!hasValidLocation || !loc?.coordinates) {
+        return { favoriteCategories, radiusKm };
+    }
+
+    const location: IUserLocation = {
+        type: 'Point',
+        coordinates: [Number(loc.coordinates[0]), Number(loc.coordinates[1])],
+        addressName: loc.addressName.trim()
+    };
+
+    return { favoriteCategories, location, radiusKm };
+};
 
 export type FriendRequestStatus = 'none' | 'sent' | 'received' | 'friends';
 
@@ -72,10 +114,45 @@ export const getUserById = async (userId: string, userRole?: string): Promise<IU
         role: user.role,
         avatarUrl: user.avatarUrl,
         bio: user.bio,
+        preferences: normalizePreferences(user.preferences),
         isBanned: user.isBanned,
         deleted: user.deleted,
         deletedAt: user.deletedAt
     };
+};
+
+// Devuelve las preferencias de actividades y zona habitual del usuario autenticado.
+export const getUserPreferences = async (userId: string): Promise<IUserPreferences | null> => {
+    const user = await User.findOne({ _id: userId, deleted: false }).select('preferences');
+    if (!user) return null;
+    return normalizePreferences(user.preferences);
+};
+
+// Actualiza las preferencias de actividades y zona habitual del usuario autenticado.
+export const updateUserPreferences = async (userId: string, data: Partial<IUserPreferences>): Promise<IUserPreferences | null> => {
+    const user = await User.findOne({ _id: userId, deleted: false });
+    if (!user) return null;
+
+    const current = normalizePreferences(user.preferences);
+    const favoriteCategories = data.favoriteCategories !== undefined ? normalizeCategories(data.favoriteCategories) : current.favoriteCategories;
+    const radiusKm = data.radiusKm !== undefined ? Number(data.radiusKm) : current.radiusKm;
+
+    let location: IUserLocation | undefined = current.location ?? undefined;
+    if (data.location === null) {
+        location = undefined;
+    } else if (data.location !== undefined && Array.isArray(data.location.coordinates)) {
+        location = {
+            type: 'Point',
+            coordinates: [Number(data.location.coordinates[0]), Number(data.location.coordinates[1])],
+            addressName: data.location.addressName.trim()
+        };
+    }
+
+    user.preferences = location ? { favoriteCategories, location, radiusKm } : { favoriteCategories, radiusKm };
+    user.markModified('preferences');
+    await user.save();
+
+    return normalizePreferences(user.preferences);
 };
 
 // Devuelve usuarios por páginas y aplica los filtros de la tabla.
@@ -406,6 +483,8 @@ export const bulkHardDeleteUsers = (ids: string[]) => {
 export default {
     createUser,
     getUserById,
+    getUserPreferences,
+    updateUserPreferences,
     getAllUsersPaginated,
     getChatUsers,
     getFriends,

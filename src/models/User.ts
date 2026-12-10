@@ -12,6 +12,19 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const AUTH_PROVIDERS = ['local', 'google'] as const;
 export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
 
+// Subdocumento de ubicación habitual en estándar GeoJSON
+export interface IUserLocation {
+    type: 'Point';
+    coordinates?: [number, number]; // [longitud, latitud]
+    addressName: string;
+}
+
+export interface IUserPreferences {
+    favoriteCategories: string[];
+    location?: IUserLocation | null;
+    radiusKm: number;
+}
+
 // Definimos los datos que puede tener un usuario.
 // Un usuario es quien inicia sesión en la aplicación.
 export interface IUser {
@@ -23,6 +36,7 @@ export interface IUser {
     googleId?: string | null;
     avatarUrl?: string;
     bio?: string;
+    preferences?: IUserPreferences;
     friends?: mongoose.Types.ObjectId[];
     friendRequests?: mongoose.Types.ObjectId[];
     isBanned: boolean;
@@ -60,6 +74,50 @@ export interface AuthUser {
 // Esta interfaz junta los datos del usuario con las propiedades de un documento de MongoDB
 export interface IUserModel extends IUser, Document {}
 
+const UserPreferenceLocationSchema = new Schema<IUserLocation>(
+    {
+        type: { type: String, enum: ['Point'], default: 'Point', required: true },
+        coordinates: {
+            type: [Number],
+            required: true,
+            validate: {
+                validator: (coords: number[]) =>
+                    Array.isArray(coords) &&
+                    coords.length === 2 &&
+                    Number.isFinite(coords[0]) &&
+                    Number.isFinite(coords[1]) &&
+                    coords[0] >= -180 &&
+                    coords[0] <= 180 &&
+                    coords[1] >= -90 &&
+                    coords[1] <= 90,
+                message: 'Las coordenadas deben ser [longitud, latitud] dentro de [-180, 180] y [-90, 90]'
+            }
+        },
+        addressName: { type: String, required: true, trim: true }
+    },
+    { _id: false }
+);
+
+const UserPreferencesSchema = new Schema<IUserPreferences>(
+    {
+        favoriteCategories: {
+            type: [{ type: String, uppercase: true, trim: true }],
+            default: []
+        },
+        location: {
+            type: UserPreferenceLocationSchema,
+            required: false,
+            default: undefined
+        },
+        radiusKm: {
+            type: Number,
+            min: [1, 'El radio máximo debe ser de al menos 1 km'],
+            default: 10
+        }
+    },
+    { _id: false }
+);
+
 const UserSchema: Schema = new Schema(
     {
         // El nombre es el que se ve en la aplicacion (por ejemplo, en el chat)
@@ -88,6 +146,11 @@ const UserSchema: Schema = new Schema(
         role: { type: String, enum: USER_ROLES, default: 'USER' },
         avatarUrl: { type: String, default: null },
         bio: { type: String, default: null },
+        preferences: {
+            type: UserPreferencesSchema,
+            required: false,
+            default: () => ({ favoriteCategories: [], radiusKm: 10 })
+        },
         friends: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
         friendRequests: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
         isBanned: { type: Boolean, default: false },
@@ -120,10 +183,7 @@ const UserSchema: Schema = new Schema(
 
 // Este índice permite repetir un correo cuando la cuenta anterior está archivada.
 UserSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { deleted: false } });
-UserSchema.index(
-    { googleId: 1 },
-    { unique: true, partialFilterExpression: { deleted: false, googleId: { $type: 'string' } } }
-);
+UserSchema.index({ googleId: 1 }, { unique: true, partialFilterExpression: { deleted: false, googleId: { $type: 'string' } } });
 
 // Este hook se ejecuta antes de guardar un usuario en la base de datos
 UserSchema.pre('save', async function () {

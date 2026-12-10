@@ -38,9 +38,10 @@ export const ErrorHandler: ErrorRequestHandler = (error: DatabaseError, req, res
     if (error.details) {
         // Cogemos el primer error de validacion para mostrar su mensaje
         const [firstDetail] = error.details as { message?: string }[];
+        const validationStatus = error.status === 400 ? 400 : 422;
 
-        // Devolvemos un 422 porque los datos recibidos no cumplen la validacion
-        return res.status(422).json({ message: firstDetail?.message ?? 'La petición no cumple las reglas de validación' });
+        // Devolvemos 422 por defecto (o 400 si la ruta lo solicita expresamente)
+        return res.status(validationStatus).json({ message: firstDetail?.message ?? 'La petición no cumple las reglas de validación' });
     }
 
     // Estos errores suelen estar relacionados con datos que no tienen el formato esperado
