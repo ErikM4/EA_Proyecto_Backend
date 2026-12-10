@@ -4,6 +4,7 @@ import Logging from '../library/Logging';
 import CategoryService from './CategoryService';
 import { sendDirectActivityMessage } from './ChatService';
 import GeocodingService from './GeocodingService';
+import NotificationService from './NotificationService';
 
 export interface ActivityQueryParams {
     page?: number;
@@ -148,7 +149,15 @@ export const createActivity = async (data: IActivity, actorRole?: string) => {
             isStoreLocation: effectiveRole === 'USER' ? false : Boolean(resolvedLocation.isStoreLocation)
         }
     });
-    return activity.save();
+    const savedActivity = await activity.save();
+
+    try {
+        await NotificationService.notifyRecommendedUsersForActivity(savedActivity);
+    } catch (notifyError) {
+        Logging.error(notifyError);
+    }
+
+    return savedActivity;
 };
 
 // Obtener actividad por ID (Comprueba borrado según rol)
@@ -303,26 +312,53 @@ export const joinActivity = async (activityId: string, userId: string): Promise<
                 .select('_id')
                 .lean();
 
-            await Promise.all(
-                followers
-                    .filter((f) => !participantIds.has(String(f._id)))
-                    .map((f) =>
-                        sendDirectActivityMessage({
-                            senderId: String(user._id),
-                            senderName: user.name,
+            const eligibleFollowers = followers.filter((f) => !participantIds.has(String(f._id)));
+
+            await Promise.all([
+                ...eligibleFollowers.map((f) =>
+                    sendDirectActivityMessage({
+                        senderId: String(user._id),
+                        senderName: user.name,
+                        recipientId: String(f._id),
+                        type: 'friend_joined_activity',
+                        text: `${user.name} se ha unido a ${activity.title}, ¿te apuntas?`,
+                        activity: {
+                            _id: activity._id,
+                            title: activity.title,
+                            category: activity.category,
+                            startTime: activity.schedule?.startTime,
+                            addressName: activity.location?.addressName
+                        }
+                    })
+                ),
+                NotificationService.createManyNotifications(
+                    eligibleFollowers
+                        .filter((f) => String(f._id) !== String(activity.creatorId))
+                        .map((f) => ({
                             recipientId: String(f._id),
-                            type: 'friend_joined_activity',
-                            text: `${user.name} se ha unido a ${activity.title}, ¿te apuntas?`,
-                            activity: {
-                                _id: activity._id,
-                                title: activity.title,
-                                category: activity.category,
-                                startTime: activity.schedule?.startTime,
-                                addressName: activity.location?.addressName
-                            }
-                        })
-                    )
-            );
+                            type: 'FRIEND_JOINED_ACTIVITY',
+                            title: 'Un amigo se unió a una actividad',
+                            message: `${user.name} se ha unido a "${activity.title}" y aún quedan plazas libres.`,
+                            relatedActivityId: String(activity._id),
+                            actorId: String(user._id)
+                        }))
+                )
+            ]);
+        } catch (notifyError) {
+            Logging.error(notifyError);
+        }
+    }
+
+    if (activity.creatorId && String(activity.creatorId) !== String(user._id)) {
+        try {
+            await NotificationService.createNotification({
+                recipientId: String(activity.creatorId),
+                type: 'ACTIVITY_NEW_PARTICIPANT',
+                title: 'Nuevo participante en tu actividad',
+                message: `${user.name} se ha unido a tu actividad "${activity.title}" (${activity.participants.length}/${activity.capacity.maxParticipants} plazas).`,
+                relatedActivityId: String(activity._id),
+                actorId: String(user._id)
+            });
         } catch (notifyError) {
             Logging.error(notifyError);
         }
@@ -393,7 +429,15 @@ export const updateActivity = async (activityId: string, data: Partial<IActivity
     }
 
     Object.assign(activity, data);
-    return activity.save();
+    const savedActivity = await activity.save();
+
+    try {
+        await NotificationService.notifyRecommendedUsersForActivity(savedActivity);
+    } catch (notifyError) {
+        Logging.error(notifyError);
+    }
+
+    return savedActivity;
 };
 
 // Archiva una actividad sin quitarla de la base de datos.
@@ -454,6 +498,19 @@ export const inviteFriendToActivity = async (activityId: string, senderId: strin
             addressName: activity.location?.addressName
         }
     });
+
+    try {
+        await NotificationService.createNotification({
+            recipientId: String(friend._id),
+            type: 'ACTIVITY_INVITE',
+            title: 'Invitación a una actividad',
+            message: `${sender.name} te ha invitado a "${activity.title}".`,
+            relatedActivityId: String(activity._id),
+            actorId: String(sender._id)
+        });
+    } catch (notifyError) {
+        Logging.error(notifyError);
+    }
 
     return { status: 'invited', message };
 };
