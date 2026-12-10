@@ -1,5 +1,7 @@
 import User, { IUser, IUserLocation, IUserPreferences, UserRole } from '../models/User';
+import Logging from '../library/Logging';
 import { emitToUser } from './ChatService';
+import NotificationService from './NotificationService';
 
 export interface IUserSummary {
     _id: string;
@@ -369,7 +371,7 @@ export const addFriend = async (
         };
     }
 
-    await User.updateOne({ _id: friendId }, { $addToSet: { friendRequests: currentUser._id } });
+    const updateResult = await User.updateOne({ _id: friendId }, { $addToSet: { friendRequests: currentUser._id } });
 
     emitToUser(friendId, 'friend:request', {
         _id: String(currentUser._id),
@@ -379,6 +381,20 @@ export const addFriend = async (
         isFriend: false,
         requestStatus: 'received'
     });
+
+    if (updateResult.modifiedCount > 0) {
+        try {
+            await NotificationService.createNotification({
+                recipientId: String(targetUser._id),
+                type: 'FRIEND_REQUEST',
+                title: 'Nueva solicitud de amistad',
+                message: `${currentUser.name} quiere agregarte como amigo.`,
+                actorId: String(currentUser._id)
+            });
+        } catch (notifyError) {
+            Logging.error(notifyError);
+        }
+    }
 
     return {
         status: 'requested',

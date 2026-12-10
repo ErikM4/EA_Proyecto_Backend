@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import Report, { IReport, ReportReason, ReportStatus, ReportTargetType } from '../models/Report';
 import Activity from '../models/Activity';
+import Logging from '../library/Logging';
+import NotificationService from './NotificationService';
 
 const AUTO_HIDE_ACTIVITY_REPORT_THRESHOLD = 3;
 
@@ -43,14 +45,20 @@ export const createReport = async (data: IReport) => {
 
     // 2. Auto-moderación preventiva: ocultar actividad si alcanza 3 denunciantes únicos
     if (savedReport.targetType === 'ACTIVITY' && mongoose.Types.ObjectId.isValid(String(savedReport.targetId))) {
-        const distinctReporters = await Report.distinct('reporterId', {
-            targetType: 'ACTIVITY',
-            targetId: savedReport.targetId,
-            deleted: false,
-            status: { $ne: 'DISMISSED' }
-        });
+        const [activity, distinctReporters] = await Promise.all([
+            Activity.findById(savedReport.targetId).select('_id title creatorId autoHiddenByReports').lean(),
+            Report.distinct('reporterId', {
+                targetType: 'ACTIVITY',
+                targetId: savedReport.targetId,
+                deleted: false,
+                status: { $ne: 'DISMISSED' }
+            })
+        ]);
 
-        if (distinctReporters.length >= AUTO_HIDE_ACTIVITY_REPORT_THRESHOLD) {
+        const reportCount = distinctReporters.length;
+        const reachedAutoHideThreshold = reportCount >= AUTO_HIDE_ACTIVITY_REPORT_THRESHOLD;
+
+        if (reachedAutoHideThreshold) {
             await Activity.findByIdAndUpdate(savedReport.targetId, {
                 $set: {
                     deleted: true,
@@ -58,6 +66,33 @@ export const createReport = async (data: IReport) => {
                     autoHiddenByReports: true
                 }
             });
+        }
+
+        try {
+            if (activity?.creatorId && String(activity.creatorId) !== String(savedReport.reporterId)) {
+                const countLabel = reportCount === 1 ? '1 denuncia acumulada' : `${reportCount} denuncias acumuladas`;
+                await NotificationService.createNotification({
+                    recipientId: String(activity.creatorId),
+                    type: 'ACTIVITY_REPORTED',
+                    title: 'Actividad denunciada',
+                    message: `Tu actividad "${activity.title}" ha recibido una denuncia (${countLabel}).`,
+                    relatedActivityId: String(activity._id),
+                    actorId: String(savedReport.reporterId)
+                });
+
+                if (reachedAutoHideThreshold && !activity.autoHiddenByReports) {
+                    await NotificationService.createNotification({
+                        recipientId: String(activity.creatorId),
+                        type: 'ACTIVITY_AUTO_HIDDEN',
+                        title: 'Actividad ocultada automáticamente',
+                        message: `Tu actividad "${activity.title}" ha sido ocultada automáticamente por acumular ${reportCount} denuncias de usuarios.`,
+                        relatedActivityId: String(activity._id),
+                        actorId: String(savedReport.reporterId)
+                    });
+                }
+            }
+        } catch (notifyError) {
+            Logging.error(notifyError);
         }
     }
 
