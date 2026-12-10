@@ -40,6 +40,8 @@ const router = express.Router();
  *         bio:
  *           type: string
  *           example: "Aficionado al baloncesto y running"
+ *         preferences:
+ *           $ref: '#/components/schemas/UserPreferences'
  *         isBanned:
  *           type: boolean
  *           default: false
@@ -79,6 +81,36 @@ const router = express.Router();
  *           type: string
  *         isBanned:
  *           type: boolean
+ *     UserLocation:
+ *       type: object
+ *       required: [addressName, coordinates]
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [Point]
+ *           default: Point
+ *         coordinates:
+ *           type: array
+ *           items: { type: number }
+ *           example: [2.1686, 41.3874]
+ *         addressName:
+ *           type: string
+ *           example: "Barcelona, España"
+ *     UserPreferences:
+ *       type: object
+ *       properties:
+ *         favoriteCategories:
+ *           type: array
+ *           items: { type: string }
+ *           example: ["SPORT", "LEISURE"]
+ *         location:
+ *           $ref: '#/components/schemas/UserLocation'
+ *           nullable: true
+ *         radiusKm:
+ *           type: number
+ *           minimum: 1
+ *           default: 10
+ *           example: 15
  */
 
 /**
@@ -105,6 +137,57 @@ const router = express.Router();
  *         description: Usuario no encontrado
  */
 router.get('/me', VerifyToken, controller.readMe);
+
+/**
+ * @openapi
+ * /users/me/preferences:
+ *   get:
+ *     tags: [Users]
+ *     summary: Obtiene las preferencias de actividades y zona habitual del usuario autenticado
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Preferencias del usuario autenticado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 preferences:
+ *                   $ref: '#/components/schemas/UserPreferences'
+ *       401:
+ *         description: Token ausente, caducado o no válido
+ *       404:
+ *         description: Usuario no encontrado
+ */
+router.get('/me/preferences', VerifyToken, controller.readMyPreferences);
+
+/**
+ * @openapi
+ * /users/me/preferences:
+ *   put:
+ *     tags: [Users]
+ *     summary: Actualiza las preferencias de actividades y zona habitual del usuario autenticado
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/UserPreferences'
+ *     responses:
+ *       200:
+ *         description: Preferencias actualizadas correctamente
+ *       400:
+ *         description: Datos de preferencias inválidos (radio o coordenadas fuera de rango)
+ *       401:
+ *         description: Token ausente, caducado o no válido
+ *       404:
+ *         description: Usuario no encontrado
+ */
+router.put('/me/preferences', VerifyToken, ValidateJoi(Schemas.user.preferences, 400), controller.updateMyPreferences);
 
 /**
  * @openapi
