@@ -1,4 +1,4 @@
-import User, { IUser, IUserLocation, IUserPreferences, UserRole } from '../models/User';
+import User, { IUser, IUserLocation, IUserPreferences, StoreHostStatus, UserRole } from '../models/User';
 import Logging from '../library/Logging';
 import { emitToUser } from './ChatService';
 import NotificationService from './NotificationService';
@@ -8,6 +8,8 @@ export interface IUserSummary {
     name: string;
     email: string;
     role: UserRole;
+    storeHostStatus?: StoreHostStatus;
+    storeRequestNote?: string | null;
     avatarUrl?: string;
     deleted: boolean;
     deletedAt?: Date | null;
@@ -18,6 +20,8 @@ export interface IUserProfile {
     name: string;
     email: string;
     role: UserRole;
+    storeHostStatus?: StoreHostStatus;
+    storeRequestNote?: string | null;
     avatarUrl?: string;
     bio?: string;
     preferences?: IUserPreferences;
@@ -30,29 +34,16 @@ const DEFAULT_RADIUS_KM = 10;
 
 const normalizeCategories = (categories?: string[]): string[] => {
     if (!Array.isArray(categories)) return [];
-    return Array.from(
-        new Set(
-            categories
-                .map((cat) => String(cat).trim().toUpperCase())
-                .filter((cat) => cat.length > 0)
-        )
-    );
+    return Array.from(new Set(categories.map((cat) => String(cat).trim().toUpperCase()).filter((cat) => cat.length > 0)));
 };
 
 const normalizePreferences = (preferences?: IUserPreferences | null): IUserPreferences => {
     const favoriteCategories = normalizeCategories(preferences?.favoriteCategories);
-    const radiusKm =
-        typeof preferences?.radiusKm === 'number' && Number.isFinite(preferences.radiusKm) && preferences.radiusKm >= 1
-            ? preferences.radiusKm
-            : DEFAULT_RADIUS_KM;
+    const radiusKm = typeof preferences?.radiusKm === 'number' && Number.isFinite(preferences.radiusKm) && preferences.radiusKm >= 1 ? preferences.radiusKm : DEFAULT_RADIUS_KM;
 
     const loc = preferences?.location;
     const hasValidLocation =
-        Boolean(loc?.addressName?.trim()) &&
-        Array.isArray(loc?.coordinates) &&
-        loc.coordinates.length === 2 &&
-        Number.isFinite(loc.coordinates[0]) &&
-        Number.isFinite(loc.coordinates[1]);
+        Boolean(loc?.addressName?.trim()) && Array.isArray(loc?.coordinates) && loc.coordinates.length === 2 && Number.isFinite(loc.coordinates[0]) && Number.isFinite(loc.coordinates[1]);
 
     if (!hasValidLocation || !loc?.coordinates) {
         return { favoriteCategories, radiusKm };
@@ -85,6 +76,7 @@ export interface UserQueryParams {
     sortOrder?: 'asc' | 'desc';
     search?: string;
     role?: UserRole;
+    storeHostStatus?: StoreHostStatus;
     isBanned?: boolean;
     showDeleted?: boolean;
     userRole?: string;
@@ -114,6 +106,8 @@ export const getUserById = async (userId: string, userRole?: string): Promise<IU
         name: user.name,
         email: user.email,
         role: user.role,
+        storeHostStatus: user.storeHostStatus ?? 'none',
+        storeRequestNote: user.storeRequestNote ?? null,
         avatarUrl: user.avatarUrl,
         bio: user.bio,
         preferences: normalizePreferences(user.preferences),
@@ -182,6 +176,7 @@ export const getAllUsersPaginated = async (params: UserQueryParams) => {
     }
 
     if (params.role) filter.role = params.role;
+    if (params.storeHostStatus) filter.storeHostStatus = params.storeHostStatus;
     if (params.isBanned !== undefined) filter.isBanned = params.isBanned;
 
     const [users, totalCount] = await Promise.all([
@@ -198,6 +193,8 @@ export const getAllUsersPaginated = async (params: UserQueryParams) => {
         name: user.name,
         email: user.email,
         role: user.role,
+        storeHostStatus: user.storeHostStatus ?? 'none',
+        storeRequestNote: user.storeRequestNote ?? null,
         avatarUrl: user.avatarUrl,
         deleted: user.deleted,
         deletedAt: user.deletedAt
@@ -226,10 +223,7 @@ export const getChatUsers = async (currentUserId: string, search?: string): Prom
     }
 
     // El chat solo necesita mostrar perfiles activos distintos de la cuenta actual.
-    const users = await User.find(filter)
-        .select('_id name avatarUrl bio friendRequests')
-        .sort({ name: 1 })
-        .lean();
+    const users = await User.find(filter).select('_id name avatarUrl bio friendRequests').sort({ name: 1 }).lean();
 
     return users.map((user) => {
         const id = String(user._id);
@@ -309,10 +303,7 @@ export const getFriendRequests = async (userId: string): Promise<IChatUser[]> =>
     }));
 };
 
-export const addFriend = async (
-    userId: string,
-    friendId: string
-): Promise<{ status: 'requested' | 'accepted' | 'already_friends' | 'self' | 'not_found'; friend?: IChatUser }> => {
+export const addFriend = async (userId: string, friendId: string): Promise<{ status: 'requested' | 'accepted' | 'already_friends' | 'self' | 'not_found'; friend?: IChatUser }> => {
     if (userId === friendId) {
         return { status: 'self' };
     }
@@ -409,10 +400,7 @@ export const addFriend = async (
     };
 };
 
-export const acceptFriendRequest = async (
-    userId: string,
-    requesterId: string
-): Promise<{ status: 'accepted' | 'not_found'; friend?: IChatUser }> => {
+export const acceptFriendRequest = async (userId: string, requesterId: string): Promise<{ status: 'accepted' | 'not_found'; friend?: IChatUser }> => {
     const [currentUser, requester] = await Promise.all([
         User.findOne({ _id: userId, deleted: false, isBanned: false }).select('_id name avatarUrl bio friendRequests').lean(),
         User.findOne({ _id: requesterId, deleted: false, isBanned: false }).select('_id name avatarUrl bio').lean()
@@ -471,6 +459,40 @@ export const updateUser = (userId: string, data: Partial<IUser>) => {
     });
 };
 
+// Aprueba o rechaza la solicitud de rol STORE_HOST de un usuario desde el Backoffice.
+export const reviewStoreHostRequest = async (userId: string, action: 'approve' | 'reject'): Promise<IUserProfile | null> => {
+    const user = await User.findOne({ _id: userId, deleted: false });
+    if (!user) return null;
+
+    if (action === 'approve') {
+        user.role = 'STORE_HOST';
+        user.storeHostStatus = 'approved';
+    } else {
+        if (user.role === 'STORE_HOST') {
+            user.role = 'USER';
+        }
+        user.storeHostStatus = 'rejected';
+    }
+
+    await user.save();
+
+    try {
+        await NotificationService.createNotification({
+            recipientId: String(user._id),
+            type: action === 'approve' ? 'STORE_HOST_APPROVED' : 'STORE_HOST_REJECTED',
+            title: action === 'approve' ? 'Solicitud de tienda aprobada' : 'Solicitud de tienda rechazada',
+            message:
+                action === 'approve'
+                    ? 'Un administrador ha aprobado tu cuenta como tienda. Ya puedes acceder al Panel de Tienda.'
+                    : 'Tu solicitud para registrarte como tienda no ha sido aprobada. Puedes seguir usando la plataforma como usuario.'
+        });
+    } catch (notifyError) {
+        Logging.error(notifyError);
+    }
+
+    return getUserById(String(user._id), 'ADMIN');
+};
+
 // Recupera una cuenta archivada usando su identificador.
 export const restoreUser = (userId: string) => {
     return User.findByIdAndUpdate(userId, { deleted: false, deletedAt: null }, { new: true });
@@ -510,6 +532,7 @@ export default {
     rejectFriendRequest,
     removeFriend,
     updateUser,
+    reviewStoreHostRequest,
     restoreUser,
     softDeleteUser,
     bulkSoftDeleteUsers,
