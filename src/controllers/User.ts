@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import UserService from '../services/UserService';
 import { getInboxMessages } from '../services/ChatService';
-import { UserRole } from '../models/User';
+import { UserRole, StoreHostStatus } from '../models/User';
 
 // Devuelve el usuario con sesión a partir del token en req.user
 const readMe = async (req: Request, res: Response, next: NextFunction) => {
@@ -100,6 +100,7 @@ const readAllPaginated = async (req: Request, res: Response, next: NextFunction)
             sortOrder: req.query.sortOrder as 'asc' | 'desc',
             search: req.query.search as string,
             role: req.query.role as UserRole,
+            storeHostStatus: req.query.storeHostStatus as StoreHostStatus,
             isBanned: req.query.isBanned === 'true' ? true : req.query.isBanned === 'false' ? false : undefined,
             showDeleted: req.query.showDeleted === 'true',
             userRole: req.user?.role
@@ -242,6 +243,20 @@ const updateUser = async (req: Request<{ userId: string }>, res: Response, next:
     }
 };
 
+// Aprueba o rechaza la solicitud de tienda (STORE_HOST) de un usuario
+const reviewStoreHost = async (req: Request<{ userId: string }, {}, { action: 'approve' | 'reject' }>, res: Response, next: NextFunction) => {
+    try {
+        const user = await UserService.reviewStoreHostRequest(req.params.userId, req.body.action);
+        if (user) {
+            res.status(200).json({ user });
+        } else {
+            res.status(404).json({ message: 'Usuario no encontrado' });
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
 // Archiva una cuenta sin eliminar sus datos.
 const softDeleteUser = async (req: Request<{ userId: string }>, res: Response, next: NextFunction) => {
     const userId = req.params.userId;
@@ -338,6 +353,7 @@ export default {
     removeFriend,
     readInbox,
     updateUser,
+    reviewStoreHost,
     restoreUser,
     softDeleteUser,
     bulkSoftDelete,

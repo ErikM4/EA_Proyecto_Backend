@@ -61,7 +61,9 @@ export const Schemas = {
             name: Joi.string().min(2).required(),
             email: Joi.string().email().required(),
             password: Joi.string().min(6).required(),
-            role: Joi.string().valid('USER', 'STORE_HOST', 'ADMIN').default('USER')
+            role: Joi.string().valid('USER', 'STORE_HOST', 'ADMIN').default('USER'),
+            requestStoreHost: Joi.boolean().optional().default(false),
+            storeRequestNote: Joi.string().trim().max(500).allow('').optional()
         }),
         login: Joi.object({
             email: Joi.string().email().required(),
@@ -92,6 +94,9 @@ export const Schemas = {
             bio: Joi.string().max(500).allow('').optional(),
             isBanned: Joi.boolean().optional()
         }).min(1),
+        reviewStoreHost: Joi.object({
+            action: Joi.string().valid('approve', 'reject').required()
+        }),
         preferences: Joi.object({
             favoriteCategories: Joi.array()
                 .items(Joi.string().uppercase().trim().min(1).max(50))

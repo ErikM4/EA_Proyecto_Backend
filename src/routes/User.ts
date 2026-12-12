@@ -406,6 +406,38 @@ router.put('/:userId', VerifyToken, RequireAdmin, ValidateId('userId'), Validate
 
 /**
  * @openapi
+ * /users/{userId}/store-host:
+ *   patch:
+ *     tags: [Users]
+ *     summary: Aprueba o rechaza la solicitud de rol STORE_HOST de un usuario (ADMIN)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: userId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [action]
+ *             properties:
+ *               action:
+ *                 type: string
+ *                 enum: [approve, reject]
+ *     responses:
+ *       200:
+ *         description: Solicitud revisada correctamente
+ *       404:
+ *         description: Usuario no encontrado
+ */
+router.patch('/:userId/store-host', VerifyToken, RequireAdmin, ValidateId('userId'), ValidateJoi(Schemas.user.reviewStoreHost), controller.reviewStoreHost);
+
+/**
+ * @openapi
  * /users/bulk-soft-delete:
  *   patch:
  *     tags: [Users]

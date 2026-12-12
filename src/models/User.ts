@@ -12,6 +12,9 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const AUTH_PROVIDERS = ['local', 'google'] as const;
 export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
 
+export const STORE_HOST_STATUSES = ['none', 'pending', 'approved', 'rejected'] as const;
+export type StoreHostStatus = (typeof STORE_HOST_STATUSES)[number];
+
 // Subdocumento de ubicación habitual en estándar GeoJSON
 export interface IUserLocation {
     type: 'Point';
@@ -36,6 +39,8 @@ export interface IUser {
     googleId?: string | null;
     avatarUrl?: string;
     bio?: string;
+    storeHostStatus?: StoreHostStatus;
+    storeRequestNote?: string | null;
     preferences?: IUserPreferences;
     friends?: mongoose.Types.ObjectId[];
     friendRequests?: mongoose.Types.ObjectId[];
@@ -146,6 +151,8 @@ const UserSchema: Schema = new Schema(
         role: { type: String, enum: USER_ROLES, default: 'USER' },
         avatarUrl: { type: String, default: null },
         bio: { type: String, default: null },
+        storeHostStatus: { type: String, enum: STORE_HOST_STATUSES, default: 'none' },
+        storeRequestNote: { type: String, trim: true, default: null },
         preferences: {
             type: UserPreferencesSchema,
             required: false,

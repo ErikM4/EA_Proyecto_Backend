@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { config } from '../config/config';
 import User, { AccessTokenPayload, IUser, IUserModel, RefreshTokenPayload } from '../models/User';
+import Logging from '../library/Logging';
+import NotificationService from './NotificationService';
 import { verifyPassword } from '../utils/password';
 
 const googleClient = new OAuth2Client();
@@ -52,10 +54,45 @@ const issueSession = async (user: IUserModel) => {
 };
 
 // El registro público siempre usa el rol USER definido por defecto en el modelo.
-export const register = (data: Pick<IUser, 'name' | 'email' | 'password'>) => {
-    const user = new User({ name: data.name, email: data.email, password: data.password });
+// Si solicita cuenta de tienda (STORE_HOST), queda pendiente hasta aprobación de un ADMIN.
+export const register = async (
+    data: Pick<IUser, 'name' | 'email' | 'password'> & {
+        requestStoreHost?: boolean;
+        storeRequestNote?: string;
+    }
+) => {
+    const isStoreRequest = Boolean(data.requestStoreHost);
+    const cleanedNote = data.storeRequestNote?.trim();
 
-    return user.save();
+    const user = new User({
+        name: data.name,
+        email: data.email,
+        password: data.password,
+        role: 'USER',
+        storeHostStatus: isStoreRequest ? 'pending' : 'none',
+        storeRequestNote: isStoreRequest && cleanedNote ? cleanedNote : null
+    });
+
+    const savedUser = await user.save();
+
+    if (isStoreRequest) {
+        try {
+            const admins = await User.find({ role: 'ADMIN', deleted: false, isBanned: false }).select('_id').lean();
+            await NotificationService.createManyNotifications(
+                admins.map((admin) => ({
+                    recipientId: String(admin._id),
+                    type: 'STORE_HOST_REQUEST',
+                    title: 'Nueva solicitud de tienda',
+                    message: `${savedUser.name} (${savedUser.email}) ha solicitado el rol de tienda (STORE_HOST). Revísalo en el Backoffice.`,
+                    actorId: String(savedUser._id)
+                }))
+            );
+        } catch (notifyError) {
+            Logging.error(notifyError);
+        }
+    }
+
+    return savedUser;
 };
 
 // Comprueba los datos de acceso y devuelve la sesión si son correctos.
