@@ -515,6 +515,65 @@ export const inviteFriendToActivity = async (activityId: string, senderId: strin
     return { status: 'invited', message };
 };
 
+export interface SaveActivityRouteInput {
+    coordinates: [number, number][];
+    distanceKm?: number;
+    paceTarget?: string;
+    durationSeconds?: number;
+    startedAt?: Date | string;
+    finishedAt?: Date | string;
+}
+
+const toRadians = (deg: number) => (deg * Math.PI) / 180;
+
+const computeLineStringDistanceKm = (coordinates: [number, number][]): number => {
+    let totalKm = 0;
+    for (let i = 1; i < coordinates.length; i++) {
+        const [lng1, lat1] = coordinates[i - 1];
+        const [lng2, lat2] = coordinates[i];
+        const earthRadiusKm = 6371;
+        const dLat = toRadians(lat2 - lat1);
+        const dLng = toRadians(lng2 - lng1);
+        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        totalKm += earthRadiusKm * c;
+    }
+    return Number(totalKm.toFixed(3));
+};
+
+export const saveActivityRoute = async (activityId: string, routeInput: SaveActivityRouteInput, actor: { id: string; role: string }) => {
+    const activity = await Activity.findOne({ _id: activityId, deleted: false, deletedAt: null });
+    if (!activity) return null;
+
+    if (activity.status === 'CANCELLED') {
+        throw createHttpError('No se puede registrar un recorrido en una actividad cancelada.', 409);
+    }
+
+    const isCreator = String(activity.creatorId) === actor.id;
+    const isParticipant = activity.participants.some((p) => String(p.userId) === actor.id);
+    if (actor.role !== 'ADMIN' && !isCreator && !isParticipant) {
+        throw createHttpError('Solo el creador o un participante inscrito puede registrar el recorrido de la actividad.', 403);
+    }
+
+    const distanceKm =
+        typeof routeInput.distanceKm === 'number' && !Number.isNaN(routeInput.distanceKm) ? Number(routeInput.distanceKm.toFixed(3)) : computeLineStringDistanceKm(routeInput.coordinates);
+
+    activity.route = {
+        distanceKm,
+        paceTarget: routeInput.paceTarget?.trim() || undefined,
+        durationSeconds: routeInput.durationSeconds,
+        startedAt: routeInput.startedAt ? new Date(routeInput.startedAt) : undefined,
+        finishedAt: routeInput.finishedAt ? new Date(routeInput.finishedAt) : undefined,
+        recordedBy: actor.id,
+        path: {
+            type: 'LineString',
+            coordinates: routeInput.coordinates
+        }
+    };
+
+    return activity.save();
+};
+
 export default {
     createActivity,
     getActivityById,
@@ -524,6 +583,7 @@ export default {
     leaveActivity,
     inviteFriendToActivity,
     updateActivity,
+    saveActivityRoute,
     softDeleteActivity,
     restoreActivity,
     bulkSoftDeleteActivities,

@@ -98,12 +98,9 @@ export const Schemas = {
             action: Joi.string().valid('approve', 'reject').required()
         }),
         preferences: Joi.object({
-            favoriteCategories: Joi.array()
-                .items(Joi.string().uppercase().trim().min(1).max(50))
-                .optional()
-                .messages({
-                    'array.base': 'favoriteCategories debe ser una lista de categorías'
-                }),
+            favoriteCategories: Joi.array().items(Joi.string().uppercase().trim().min(1).max(50)).optional().messages({
+                'array.base': 'favoriteCategories debe ser una lista de categorías'
+            }),
             location: Joi.object({
                 type: Joi.string().valid('Point').default('Point').messages({
                     'any.only': 'location.type debe ser "Point"'
@@ -170,9 +167,12 @@ export const Schemas = {
             route: Joi.object({
                 distanceKm: Joi.number().min(0).optional(),
                 paceTarget: Joi.string().allow('').optional(),
+                durationSeconds: Joi.number().min(0).optional(),
+                startedAt: Joi.date().optional(),
+                finishedAt: Joi.date().optional(),
                 path: Joi.object({
                     type: Joi.string().valid('LineString').default('LineString'),
-                    coordinates: Joi.array().items(Joi.array().items(Joi.number()).length(2)).min(2).optional()
+                    coordinates: Joi.array().items(coordinatesSchema).min(2).optional()
                 })
                     .allow(null)
                     .optional()
@@ -226,9 +226,12 @@ export const Schemas = {
             route: Joi.object({
                 distanceKm: Joi.number().min(0).optional(),
                 paceTarget: Joi.string().allow('').optional(),
+                durationSeconds: Joi.number().min(0).optional(),
+                startedAt: Joi.date().optional(),
+                finishedAt: Joi.date().optional(),
                 path: Joi.object({
                     type: Joi.string().valid('LineString').default('LineString'),
-                    coordinates: Joi.array().items(Joi.array().items(Joi.number()).length(2)).min(2).optional()
+                    coordinates: Joi.array().items(coordinatesSchema).min(2).optional()
                 })
                     .allow(null)
                     .optional()
@@ -252,7 +255,19 @@ export const Schemas = {
             }).optional(),
 
             participants: Joi.array().optional()
-        }).min(1)
+        }).min(1),
+
+        saveRoute: Joi.object({
+            distanceKm: Joi.number().min(0).optional(),
+            paceTarget: Joi.string().trim().max(50).allow('').optional(),
+            durationSeconds: Joi.number().min(0).optional(),
+            startedAt: Joi.date().optional(),
+            finishedAt: Joi.date().optional(),
+            coordinates: Joi.array().items(coordinatesSchema).min(2).required().messages({
+                'array.min': 'El recorrido debe tener al menos 2 puntos GPS.',
+                'any.required': 'Las coordenadas del recorrido son obligatorias.'
+            })
+        })
     },
 
     // ------------------------------------------------------------------------

@@ -491,6 +491,29 @@ router.put('/:activityId', VerifyToken, RequireAnyRole('ADMIN', 'STORE_HOST', 'U
 
 /**
  * @openapi
+ * /activities/{activityId}/route:
+ *   patch:
+ *     tags: [Activities]
+ *     summary: Guarda o actualiza el recorrido GPS (GeoJSON LineString) de una actividad
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: activityId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Recorrido guardado correctamente
+ *       403:
+ *         description: Solo creador, participante inscrito o ADMIN
+ *       404:
+ *         description: Actividad no encontrada
+ */
+router.patch('/:activityId/route', VerifyToken, RequireAnyRole('ADMIN', 'STORE_HOST', 'USER'), ValidateId('activityId'), ValidateJoi(Schemas.activity.saveRoute), controller.saveActivityRoute);
+
+/**
+ * @openapi
  * /activities/bulk-soft-delete:
  *   patch:
  *     tags: [Activities]
