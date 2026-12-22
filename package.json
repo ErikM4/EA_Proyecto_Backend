@@ -17,6 +17,7 @@
         "lint:fix": "oxlint src --fix",
         "test": "vitest run",
         "test:e2e": "vitest run tests/e2e",
+        "test:contract": "vitest run tests/contract",
         "test:watch": "vitest"
     },
     "author": "",
@@ -39,6 +40,7 @@
         "swagger-ui-express": "^5.0.1"
     },
     "devDependencies": {
+        "@apidevtools/swagger-parser": "^13.1.0",
         "@types/bcryptjs": "^2.4.6",
         "@types/cookie-parser": "^1.4.10",
         "@types/cors": "^2.8.19",
@@ -48,6 +50,8 @@
         "@types/supertest": "^7.2.1",
         "@types/swagger-jsdoc": "^6.0.4",
         "@types/swagger-ui-express": "^4.1.8",
+        "ajv": "^8.20.0",
+        "ajv-formats": "^3.0.1",
         "mongodb-memory-server": "^12.1.0",
         "oxlint": "^1.85.0",
         "supertest": "^7.3.2",

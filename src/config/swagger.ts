@@ -26,7 +26,15 @@ const storedFields = {
 // El usuario nunca devuelve la contraseña ni el refreshTokenHash
 const { password: _userPassword, ...userFields } = userInput.properties;
 
-const userSchema = { type: 'object', properties: { ...storedFields, ...userFields } };
+const userSchema = {
+    type: 'object',
+    properties: {
+        ...storedFields,
+        ...userFields,
+        ...(userFields.avatarUrl ? { avatarUrl: { ...userFields.avatarUrl, nullable: true } } : {}),
+        ...(userFields.bio ? { bio: { ...userFields.bio, nullable: true } } : {})
+    }
+};
 
 // Ejemplos que se ven en la página de Swagger, sacados de los datos de npm run seed
 

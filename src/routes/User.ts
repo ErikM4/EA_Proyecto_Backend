@@ -24,10 +24,6 @@ const router = express.Router();
  *           type: string
  *           format: email
  *           example: "marc@usuario.com"
- *         password:
- *           type: string
- *           format: password
- *           example: "sprint1"
  *         role:
  *           type: string
  *           enum: [USER, STORE_HOST, ADMIN]
@@ -36,9 +32,11 @@ const router = express.Router();
  *         avatarUrl:
  *           type: string
  *           format: uri
+ *           nullable: true
  *           example: "https://example.com/avatar.jpg"
  *         bio:
  *           type: string
+ *           nullable: true
  *           example: "Aficionado al baloncesto y running"
  *         preferences:
  *           $ref: '#/components/schemas/UserPreferences'
