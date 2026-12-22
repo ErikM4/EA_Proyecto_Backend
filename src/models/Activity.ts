@@ -13,10 +13,14 @@ export interface IActivityLocation {
     isStoreLocation: boolean;
 }
 
-// Subdocumento de ruta en GeoJSON (Exclusivo de Running)
+// Subdocumento de ruta en GeoJSON (Running / Senderismo / Excursiones)
 export interface IActivityRoute {
     distanceKm: number;
     paceTarget?: string;
+    durationSeconds?: number;
+    startedAt?: Date;
+    finishedAt?: Date;
+    recordedBy?: mongoose.Types.ObjectId | string;
     path: {
         type: 'LineString';
         coordinates: [number, number][]; // Array de [longitud, latitud]
@@ -92,6 +96,10 @@ const ActivitySchema: Schema = new Schema(
         route: {
             distanceKm: { type: Number },
             paceTarget: { type: String, trim: true },
+            durationSeconds: { type: Number, min: 0 },
+            startedAt: { type: Date },
+            finishedAt: { type: Date },
+            recordedBy: { type: Schema.Types.ObjectId, ref: 'User' },
             path: {
                 type: { type: String, enum: ['LineString'], default: 'LineString' },
                 coordinates: { type: [[Number]] }

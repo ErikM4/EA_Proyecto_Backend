@@ -230,6 +230,21 @@ const bulkHardDelete = async (req: Request<{}, {}, { ids: string[] }>, res: Resp
     }
 };
 
+const saveActivityRoute = async (req: Request<{ activityId: string }>, res: Response, next: NextFunction) => {
+    try {
+        const activity = await ActivityService.saveActivityRoute(req.params.activityId, req.body, {
+            id: req.user!.id,
+            role: req.user!.role
+        });
+        if (!activity) {
+            return res.status(404).json({ message: 'Actividad no encontrada o archivada' });
+        }
+        return res.status(200).json({ activity });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export default {
     createActivity,
     readActivity,
@@ -239,6 +254,7 @@ export default {
     leaveActivity,
     inviteFriend,
     updateActivity,
+    saveActivityRoute,
     softDeleteActivity,
     restoreActivity,
     bulkSoftDelete,
